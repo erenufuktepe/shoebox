@@ -10,13 +10,13 @@ internal sealed record MediaUnit(IReadOnlyList<MediaItem> Items, MediaItem Lead)
 
     public static IReadOnlyList<MediaUnit> Build(IEnumerable<MediaItem> items) =>
         items.GroupBy(i => i.PairKey, StringComparer.Ordinal)
-            .Select(g => new MediaUnit(g.ToList(), LeadOf(g)))
-            .OrderBy(u => u.Time)
+            .Select(g => From(g.ToList()))
+            .OrderBy(u => u.Lead, ItemOrder.Instance)
             .ToList();
 
-    private static MediaItem LeadOf(IEnumerable<MediaItem> items)
+    public static MediaUnit From(IReadOnlyList<MediaItem> pair)
     {
-        var byTime = items.OrderBy(i => i.TakenLocal).ToList();
-        return byTime.FirstOrDefault(i => !i.IsVideo) ?? byTime[0];
+        var ordered = pair.Order(ItemOrder.Instance).ToList();
+        return new MediaUnit(ordered, ordered.FirstOrDefault(i => !i.IsVideo) ?? ordered[0]);
     }
 }

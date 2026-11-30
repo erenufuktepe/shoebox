@@ -6,9 +6,7 @@ internal sealed class EventBuilder
 {
     private const string UnknownLabel = "Unknown";
 
-    private double _latSum;
-    private double _lonSum;
-    private int _pointCount;
+    private readonly MatchArea _match = new();
     private bool _hasSpan;
 
     private EventBuilder(PhotoEvent photoEvent) => Event = photoEvent;
@@ -17,7 +15,7 @@ internal sealed class EventBuilder
 
     public DateTime Start => Event.Start;
 
-    public DateTime End => Event.End;
+    public DateTime MatchEnd => _match.End;
 
     public bool IsEmpty => Event.Items.Count == 0;
 
@@ -34,36 +32,45 @@ internal sealed class EventBuilder
             Folder = existing.Folder,
             Start = existing.Start,
             End = existing.End,
+            Centroid = existing.Centroid,
             IsExisting = true
         });
         builder._hasSpan = true;
+        builder._match.Extend(existing.Start);
+        builder._match.Extend(existing.End);
         if (existing.Centroid is { } centroid)
-            builder.AddPoint(centroid);
+            builder._match.AddPoint(centroid);
         return builder;
     }
 
-    public bool Covers(DateTime time, TimeSpan gap) =>
-        _hasSpan && time >= Start - gap && time <= End + gap;
+    public bool Covers(DateTime time, TimeSpan gap) => _match.Covers(time, gap);
 
     public bool IsWithin(GeoPoint point, double km) =>
-        Event.Centroid is { } centroid && centroid.DistanceKm(point) <= km;
+        _match.Centroid is { } centroid && centroid.DistanceKm(point) <= km;
 
-    public void Add(MediaUnit unit) => Add(unit.Items, unit.Location);
+    public void Join(MediaUnit unit)
+    {
+        foreach (var item in unit.Items)
+        {
+            AddItem(item);
+            _match.Extend(item.TakenLocal);
+        }
+        if (unit.Location is { } point)
+        {
+            _match.AddPoint(point);
+            Event.Centroid = _match.Centroid;
+        }
+    }
 
-    public void Add(IReadOnlyList<MediaItem> items, GeoPoint? location)
+    public void Assign(IEnumerable<MediaItem> items)
     {
         foreach (var item in items)
-        {
-            Event.Items.Add(item);
-            ExtendSpan(item.TakenLocal);
-        }
-        if (location is { } point)
-            AddPoint(point);
+            AddItem(item);
     }
 
     public PhotoEvent Build()
     {
-        Event.Items.Sort((a, b) => a.TakenLocal.CompareTo(b.TakenLocal));
+        Event.Items.Sort(ItemOrder.Instance);
         if (Event.IsExisting)
         {
             Event.PlaceLabel = LabelFromFolder(Event.Folder);
@@ -76,31 +83,25 @@ internal sealed class EventBuilder
         return Event;
     }
 
-    private void ExtendSpan(DateTime time)
+    private void AddItem(MediaItem item)
     {
+        Event.Items.Add(item);
         if (!_hasSpan)
         {
-            Event.Start = Event.End = time;
+            Event.Start = Event.End = item.TakenLocal;
             _hasSpan = true;
             return;
         }
-        if (time < Event.Start) Event.Start = time;
-        if (time > Event.End) Event.End = time;
-    }
-
-    private void AddPoint(GeoPoint point)
-    {
-        _latSum += point.Lat;
-        _lonSum += point.Lon;
-        _pointCount++;
-        Event.Centroid = new GeoPoint(_latSum / _pointCount, _lonSum / _pointCount);
+        if (item.TakenLocal < Event.Start) Event.Start = item.TakenLocal;
+        if (item.TakenLocal > Event.End) Event.End = item.TakenLocal;
     }
 
     private static string? MostFrequentLabel(IEnumerable<MediaItem> items) =>
         items.Where(i => i.Place is not null)
             .GroupBy(i => i.Place!.Label, StringComparer.Ordinal)
             .OrderByDescending(g => g.Count())
-            .ThenBy(g => g.Min(i => i.TakenLocal))
+            .ThenBy(g => g.Min(ItemOrder.Instance)!, ItemOrder.Instance)
+            .ThenBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => g.Key)
             .FirstOrDefault();
 
@@ -110,5 +111,41 @@ internal sealed class EventBuilder
         var space = name.IndexOf(' ');
         var label = space < 0 ? null : name[(space + 1)..];
         return label is null or UnknownLabel ? null : label;
+    }
+
+    private sealed class MatchArea
+    {
+        private double _latSum;
+        private double _lonSum;
+        private int _pointCount;
+        private bool _hasSpan;
+
+        public DateTime Start { get; private set; }
+
+        public DateTime End { get; private set; }
+
+        public GeoPoint? Centroid => _pointCount == 0 ? null : new GeoPoint(_latSum / _pointCount, _lonSum / _pointCount);
+
+        public bool Covers(DateTime time, TimeSpan gap) =>
+            _hasSpan && time >= Start - gap && time <= End + gap;
+
+        public void Extend(DateTime time)
+        {
+            if (!_hasSpan)
+            {
+                Start = End = time;
+                _hasSpan = true;
+                return;
+            }
+            if (time < Start) Start = time;
+            if (time > End) End = time;
+        }
+
+        public void AddPoint(GeoPoint point)
+        {
+            _latSum += point.Lat;
+            _lonSum += point.Lon;
+            _pointCount++;
+        }
     }
 }

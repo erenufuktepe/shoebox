@@ -273,4 +273,103 @@ public class EventGrouperTests
 
         Assert.Equal(["Istanbul, Türkiye", "Ankara, Türkiye"], result.Events.Select(e => e.PlaceLabel));
     }
+
+    [Fact]
+    public void EqualTimestamps_GroupTheSameInAnyInputOrder()
+    {
+        var noon = At(2026, 6, 10, 12);
+        MediaItem[] items =
+        [
+            Items.Photo("BURST_1.HEIC", noon, Istanbul, IstanbulPlace),
+            Items.Photo("BURST_2.HEIC", noon, Istanbul, AnkaraPlace),
+            Items.Photo("BURST_3.HEIC", noon, Istanbul, IstanbulPlace),
+            Items.Photo("BURST_4.HEIC", noon, Istanbul, AnkaraPlace),
+            Items.Photo("IMG_1.HEIC", noon, Istanbul),
+            Items.Video("IMG_1.MOV", noon),
+            Items.Photo("IMG_E1.HEIC", noon),
+            Items.Photo("ANK_1.HEIC", noon, Ankara, AnkaraPlace),
+            Items.Photo("NOGPS_1.HEIC", noon),
+            Items.Screenshot("SHOT_1.PNG", noon),
+            Items.Screenshot("SHOT_2.PNG", noon)
+        ];
+
+        var forward = Grouper.Group(items, [], NoAssignments);
+        var reversed = Grouper.Group([.. items.Reverse()], [], NoAssignments);
+
+        Assert.Equal(Describe(forward), Describe(reversed));
+    }
+
+    [Fact]
+    public void PartlyAssignedPair_GoesWholeToTheAssignedFolder()
+    {
+        var still = Items.Photo("IMG_1.HEIC", At(2026, 6, 10, 12), Istanbul, IstanbulPlace);
+        var video = Items.Video("IMG_1.MOV", At(2026, 6, 10, 20));
+        var other = Items.Photo("B.HEIC", At(2026, 6, 10, 20), Columbia, ColumbiaPlace);
+        var assigned = new Dictionary<string, string> { [still.File.Path] = "2025/2025-03 Ankara, Türkiye" };
+
+        var result = Grouper.Group([still, video, other], [], assigned);
+
+        var ev = Assert.Single(result.Events, e => e.Folder == "2025/2025-03 Ankara, Türkiye");
+        Assert.Equal([still, video], ev.Items);
+    }
+
+    [Fact]
+    public void PairAssignedToTwoFolders_FollowsTheStill()
+    {
+        var still = Items.Photo("IMG_1.HEIC", At(2026, 6, 10, 12), Istanbul, IstanbulPlace);
+        var video = Items.Video("IMG_1.MOV", At(2026, 6, 10, 11));
+        var assigned = new Dictionary<string, string>
+        {
+            [video.File.Path] = "2026/2026-06 Unknown",
+            [still.File.Path] = "2026/2026-06 Istanbul, Türkiye"
+        };
+
+        var result = Grouper.Group([video, still], [], assigned);
+
+        var ev = Assert.Single(result.Events);
+        Assert.Equal("2026/2026-06 Istanbul, Türkiye", ev.Folder);
+        Assert.Equal([video, still], ev.Items);
+    }
+
+    [Fact]
+    public void AssignedItem_DoesNotStretchExistingEventsMatchingWindow()
+    {
+        var existing = new ExistingEvent(
+            Guid.NewGuid(), "2025/2025-03 Ankara, Türkiye", At(2025, 3, 1, 10), At(2025, 3, 1, 14), Ankara);
+        var moved = Items.Photo("MOVED.HEIC", At(2026, 12, 10, 12), Istanbul, IstanbulPlace);
+        var midway = new GeoPoint((Ankara.Lat + Istanbul.Lat) / 2, (Ankara.Lon + Istanbul.Lon) / 2);
+        var fresh = Items.Photo("NEW.HEIC", At(2026, 6, 1, 12), midway);
+        var assigned = new Dictionary<string, string> { [moved.File.Path] = existing.Folder };
+
+        var result = Grouper.Group([moved, fresh], [existing], assigned);
+
+        Assert.Equal(2, result.Events.Count);
+        var onDrive = Assert.Single(result.Events, e => e.Id == existing.Id);
+        Assert.Equal([moved], onDrive.Items);
+        Assert.Equal(At(2025, 3, 1, 10), onDrive.Start);
+        Assert.Equal(At(2026, 12, 10, 12), onDrive.End);
+    }
+
+    [Fact]
+    public void FolderCreatedFromAssignment_DoesNotAttractUnassignedPhotos()
+    {
+        var moved = Items.Photo("MOVED.HEIC", At(2026, 6, 10, 12), Istanbul, IstanbulPlace);
+        var fresh = Items.Photo("NEW.HEIC", At(2026, 6, 10, 13), Istanbul, IstanbulPlace);
+        var assigned = new Dictionary<string, string> { [moved.File.Path] = "2026/2026-06 Istanbul, Türkiye" };
+
+        var result = Grouper.Group([moved, fresh], [], assigned);
+
+        Assert.Equal(2, result.Events.Count);
+        Assert.Equal([moved], Assert.Single(result.Events, e => e.IsExisting).Items);
+        Assert.Equal([fresh], Assert.Single(result.Events, e => !e.IsExisting).Items);
+    }
+
+    private static List<string> Describe(GroupingResult result) =>
+        result.Events
+            .Select(e => $"{e.Folder} {e.Start:O} {e.End:O} {e.PlaceLabel} {e.Centroid} :: "
+                + string.Join(",", e.Items.Select(i => Path.GetFileName(i.File.Path))))
+            .Concat(result.ScreenshotsByYear
+                .OrderBy(kv => kv.Key)
+                .Select(kv => $"{kv.Key} :: " + string.Join(",", kv.Value.Select(i => Path.GetFileName(i.File.Path)))))
+            .ToList();
 }

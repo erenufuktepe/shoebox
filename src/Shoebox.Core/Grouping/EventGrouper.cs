@@ -13,30 +13,41 @@ public sealed class EventGrouper(ShoeboxOptions options)
         IReadOnlyList<ExistingEvent> existing,
         IReadOnlyDictionary<string, string> assignedFolders)
     {
-        var onDrive = existing.Select(EventBuilder.FromExisting).ToList();
+        var onDrive = existing
+            .OrderBy(e => e.Start)
+            .ThenBy(e => e.Folder, StringComparer.Ordinal)
+            .ThenBy(e => e.Id)
+            .Select(EventBuilder.FromExisting)
+            .ToList();
         var screenshots = new Dictionary<int, List<MediaItem>>();
         var loose = new List<MediaItem>();
 
-        foreach (var item in items)
+        foreach (var pair in items.Order(ItemOrder.Instance).GroupBy(i => i.PairKey, StringComparer.Ordinal))
         {
-            if (assignedFolders.TryGetValue(item.File.Path, out var folder))
-                PlaceAssigned(item, folder, onDrive, screenshots);
-            else if (item.IsScreenshot)
-                AddScreenshot(screenshots, item.TakenLocal.Year, item);
-            else
-                loose.Add(item);
+            if (AssignedFolder(pair, assignedFolders) is { } assignment)
+            {
+                PlaceAssigned([.. pair], assignment.Folder, assignment.Anchor, onDrive, screenshots);
+                continue;
+            }
+            foreach (var item in pair)
+            {
+                if (item.IsScreenshot)
+                    AddScreenshot(screenshots, item.TakenLocal.Year, item);
+                else
+                    loose.Add(item);
+            }
         }
 
         var units = MediaUnit.Build(loose);
 
         var located = new List<EventBuilder>();
         foreach (var unit in units.Where(u => u.Location is not null))
-            (NearestMatch(onDrive, unit) ?? NextLocated(located, unit)).Add(unit);
+            (NearestMatch(onDrive, unit) ?? NextLocated(located, unit)).Join(unit);
 
         var placed = onDrive.Concat(located).ToList();
         var unplaced = new List<EventBuilder>();
         foreach (var unit in units.Where(u => u.Location is null))
-            (NearestCovering(placed, unit.Time) ?? NextByTime(unplaced, unit)).Add(unit);
+            (NearestCovering(placed, unit.Time) ?? NextByTime(unplaced, unit)).Join(unit);
 
         var events = onDrive.Where(e => !e.IsEmpty)
             .Concat(located)
@@ -46,32 +57,43 @@ public sealed class EventGrouper(ShoeboxOptions options)
             .ToList();
 
         foreach (var list in screenshots.Values)
-            list.Sort((a, b) => a.TakenLocal.CompareTo(b.TakenLocal));
+            list.Sort(ItemOrder.Instance);
 
         return new GroupingResult(events, screenshots);
     }
 
+    private static (string Folder, MediaItem Anchor)? AssignedFolder(
+        IEnumerable<MediaItem> pair,
+        IReadOnlyDictionary<string, string> assignedFolders) =>
+        pair.Where(i => assignedFolders.ContainsKey(i.File.Path))
+            .OrderBy(i => i.IsVideo)
+            .Select(i => ((string, MediaItem)?)(assignedFolders[i.File.Path], i))
+            .FirstOrDefault();
+
     private static void PlaceAssigned(
-        MediaItem item,
+        IReadOnlyList<MediaItem> pair,
         string folder,
+        MediaItem anchor,
         List<EventBuilder> onDrive,
         Dictionary<int, List<MediaItem>> screenshots)
     {
         if (folder.StartsWith(ScreenshotPrefix, StringComparison.OrdinalIgnoreCase))
         {
-            AddScreenshot(screenshots, ScreenshotYear(folder) ?? item.TakenLocal.Year, item);
+            var year = ScreenshotYear(folder) ?? anchor.TakenLocal.Year;
+            foreach (var item in pair)
+                AddScreenshot(screenshots, year, item);
             return;
         }
 
         var target = onDrive
             .Where(e => string.Equals(e.Event.Folder, folder, StringComparison.OrdinalIgnoreCase))
-            .MinBy(e => (item.TakenLocal - e.Start).Duration());
+            .MinBy(e => (anchor.TakenLocal - e.Start).Duration());
         if (target is null)
         {
             target = EventBuilder.ForFolder(folder);
             onDrive.Add(target);
         }
-        target.Add([item], item.Meta.Location);
+        target.Assign(pair);
     }
 
     private static int? ScreenshotYear(string folder) =>
@@ -97,7 +119,7 @@ public sealed class EventGrouper(ShoeboxOptions options)
     {
         var current = located.LastOrDefault();
         var continues = current is not null
-            && unit.Time - current.End <= options.TimeGap
+            && unit.Time - current.MatchEnd <= options.TimeGap
             && current.IsWithin(unit.Location!.Value, options.DistanceGapKm);
         return continues ? current! : StartNew(located);
     }
@@ -105,7 +127,7 @@ public sealed class EventGrouper(ShoeboxOptions options)
     private EventBuilder NextByTime(List<EventBuilder> unplaced, MediaUnit unit)
     {
         var current = unplaced.LastOrDefault();
-        var continues = current is not null && unit.Time - current.End <= options.TimeGap;
+        var continues = current is not null && unit.Time - current.MatchEnd <= options.TimeGap;
         return continues ? current! : StartNew(unplaced);
     }
 
