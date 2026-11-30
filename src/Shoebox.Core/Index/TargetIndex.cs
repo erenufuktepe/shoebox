@@ -188,6 +188,16 @@ public sealed class TargetIndex : IDisposable
         }
     }
 
+    public void Remove(string relativePath)
+    {
+        lock (_gate)
+        {
+            using var cmd = Command("DELETE FROM files WHERE rel_path = $r");
+            cmd.Parameters.AddWithValue("$r", relativePath);
+            cmd.ExecuteNonQuery();
+        }
+    }
+
     public void Dispose() => _connection.Dispose();
 
     private void CreateSchema()

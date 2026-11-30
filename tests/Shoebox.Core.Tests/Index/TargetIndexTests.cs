@@ -52,6 +52,21 @@ public class TargetIndexTests
     }
 
     [Fact]
+    public void Remove_DeletesOnlyThatRow()
+    {
+        using var dir = new TempDir();
+        using var index = TargetIndex.Open(dir.Path);
+        index.TryAddFile(File("h1", "a/a.jpg"));
+        index.TryAddFile(File("h2", "a/b.jpg"));
+
+        index.Remove("a/a.jpg");
+
+        Assert.Null(index.FindByHash("h1"));
+        Assert.NotNull(index.FindByHash("h2"));
+        Assert.True(index.TryAddFile(File("h1", "a/a.jpg")));
+    }
+
+    [Fact]
     public void TryAddFile_SameHashFromTwoThreads_OneWins()
     {
         using var dir = new TempDir();
