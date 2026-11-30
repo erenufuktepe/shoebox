@@ -19,7 +19,12 @@ public sealed partial class MetadataReader
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            return FromDirectories(ImageMetadataReader.ReadMetadata(stream));
+            var dirs = ImageMetadataReader.ReadMetadata(stream);
+            var metadata = FromDirectories(dirs);
+            if (!dirs.Any(d => d.Name.StartsWith("QuickTime", StringComparison.Ordinal)))
+                return metadata;
+
+            return metadata with { QuickTimeWithOffset = QuickTimeCreationDate.Read(stream) ?? metadata.QuickTimeWithOffset };
         }
         catch
         {
@@ -42,7 +47,7 @@ public sealed partial class MetadataReader
             exifLocal,
             ParseOffset(exifSub?.GetString(ExifDirectoryBase.TagTimeZoneOriginal)),
             ReadQuickTimeCreation(quickTimeMeta),
-            ReadMovieCreated(movieHeader),
+            ReadMovieCreated(movieHeader) ?? ReadCreationDateAsUtc(quickTimeMeta),
             ReadLocation(dirs, quickTimeMeta),
             exif0?.GetString(ExifDirectoryBase.TagMake)?.Trim() ?? quickTimeMeta?.GetString(QuickTimeMetadataHeaderDirectory.TagMake)?.Trim(),
             exif0?.GetString(ExifDirectoryBase.TagModel)?.Trim() ?? quickTimeMeta?.GetString(QuickTimeMetadataHeaderDirectory.TagModel)?.Trim(),
@@ -68,11 +73,15 @@ public sealed partial class MetadataReader
         return value switch
         {
             DateTimeOffset offset => offset,
-            DateTime moment => new DateTimeOffset(moment),
             string text when DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) => parsed,
             _ => null,
         };
     }
+
+    private static DateTime? ReadCreationDateAsUtc(QuickTimeMetadataHeaderDirectory? dir) =>
+        dir?.GetObject(QuickTimeMetadataHeaderDirectory.TagCreationDate) is DateTime moment
+            ? DateTime.SpecifyKind(moment.ToUniversalTime(), DateTimeKind.Utc)
+            : null;
 
     private static DateTime? ReadMovieCreated(QuickTimeMovieHeaderDirectory? dir)
     {

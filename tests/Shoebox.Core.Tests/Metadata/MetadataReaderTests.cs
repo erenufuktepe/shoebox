@@ -53,7 +53,7 @@ public class MetadataReaderTests
     }
 
     [Fact]
-    public void QuickTime_CreationDateAsDateTime_KeepsInstant()
+    public void QuickTime_CreationDateAsDateTime_IsNotOffsetButFallsBackToUtc()
     {
         var instant = new DateTime(2024, 3, 8, 23, 27, 53, DateTimeKind.Utc);
         var qt = new QuickTimeMetadataHeaderDirectory();
@@ -61,7 +61,8 @@ public class MetadataReaderTests
 
         var result = MetadataReader.FromDirectories([qt]);
 
-        Assert.Equal(new DateTimeOffset(instant), result.QuickTimeWithOffset);
+        Assert.Null(result.QuickTimeWithOffset);
+        Assert.Equal(instant, result.QuickTimeUtc);
     }
 
     [Fact]

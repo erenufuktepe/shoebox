@@ -33,4 +33,14 @@ public class RealSampleTests
                 Assert.True(meta.ScreenshotTag, $"{Path.GetFileName(file)} not flagged as screenshot");
         }
     }
+
+    [Fact]
+    public void Mov_HasQuickTimeCreationWithOffset()
+    {
+        Assert.SkipUnless(SampleDir is not null, "SHOEBOX_SAMPLE_DIR not set");
+        var reader = new MetadataReader();
+
+        foreach (var file in Directory.EnumerateFiles(SampleDir!, "IMG_*.MOV"))
+            Assert.True(reader.Read(file).QuickTimeWithOffset is not null, $"{Path.GetFileName(file)} has no QuickTimeWithOffset");
+    }
 }
