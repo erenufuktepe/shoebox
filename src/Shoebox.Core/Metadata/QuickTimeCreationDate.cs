@@ -14,7 +14,7 @@ internal static partial class QuickTimeCreationDate
         try
         {
             var moov = ReadMoov(stream);
-            return moov is null ? null : Search(moov);
+            return moov is null ? null : Parse(Encoding.Latin1.GetString(moov));
         }
         catch (Exception e) when (e is IOException or NotSupportedException or ArgumentException)
         {
@@ -68,15 +68,23 @@ internal static partial class QuickTimeCreationDate
         return null;
     }
 
-    private static DateTimeOffset? Search(byte[] moov)
+    public static DateTimeOffset? Parse(string text)
     {
-        var match = StampPattern().Match(Encoding.Latin1.GetString(moov));
-        if (!match.Success)
-            return null;
+        foreach (Match match in StampPattern().Matches(text))
+        {
+            if (!DateTime.TryParseExact(match.Groups[1].Value, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var local))
+                continue;
 
-        var local = DateTime.ParseExact(match.Groups[1].Value, "yyyy-MM-dd'T'HH:mm:ss", CultureInfo.InvariantCulture);
-        var span = new TimeSpan(int.Parse(match.Groups[3].Value.AsSpan(1), CultureInfo.InvariantCulture), int.Parse(match.Groups[4].Value, CultureInfo.InvariantCulture), 0);
-        return new DateTimeOffset(local, match.Groups[3].Value[0] == '-' ? -span : span);
+            var hours = int.Parse(match.Groups[3].Value.AsSpan(1), CultureInfo.InvariantCulture);
+            var minutes = int.Parse(match.Groups[4].Value, CultureInfo.InvariantCulture);
+            if (hours > 14 || minutes > 59)
+                continue;
+
+            var span = new TimeSpan(hours, minutes, 0);
+            return new DateTimeOffset(local, match.Groups[3].Value[0] == '-' ? -span : span);
+        }
+
+        return null;
     }
 
     [GeneratedRegex(@"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(([+-]\d{2}):?(\d{2}))")]

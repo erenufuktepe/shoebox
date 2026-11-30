@@ -66,6 +66,15 @@ public class MetadataReaderTests
     }
 
     [Fact]
+    public void QuickTime_CreationDateStringWithoutOffset_IsIgnored()
+    {
+        var qt = new QuickTimeMetadataHeaderDirectory();
+        qt.Set(QuickTimeMetadataHeaderDirectory.TagCreationDate, "2024-03-08T17:27:53");
+
+        Assert.Null(MetadataReader.FromDirectories([qt]).QuickTimeWithOffset);
+    }
+
+    [Fact]
     public void QuickTime_MovieHeaderCreated_IsUtc()
     {
         var header = new QuickTimeMovieHeaderDirectory();

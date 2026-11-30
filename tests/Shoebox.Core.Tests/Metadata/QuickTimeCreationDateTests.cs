@@ -52,6 +52,20 @@ public class QuickTimeCreationDateTests
     }
 
     [Fact]
+    public void ImpossibleStamp_ReturnsNull()
+    {
+        Assert.Null(Parse(Ftyp(), Moov("2023-13-45T99:99:99+0800")));
+    }
+
+    [Fact]
+    public void ImpossibleStampThenValid_UsesValid()
+    {
+        var result = Parse(Ftyp(), Moov("2023-13-45T99:99:99+0800 2023-08-21T14:31:52+0800"));
+
+        Assert.Equal(new DateTime(2023, 8, 21, 14, 31, 52), result!.Value.DateTime);
+    }
+
+    [Fact]
     public void NoMoov_ReturnsNull()
     {
         Assert.Null(Parse(Ftyp(), Box("mdat", new byte[64])));

@@ -73,7 +73,7 @@ public sealed partial class MetadataReader
         return value switch
         {
             DateTimeOffset offset => offset,
-            string text when DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) => parsed,
+            string text => QuickTimeCreationDate.Parse(text),
             _ => null,
         };
     }
