@@ -173,23 +173,24 @@ public sealed class CopyEngine
             File.SetLastWriteTimeUtc(partial, copy.Source.WriteUtc);
             File.Move(partial, final, overwrite: false);
         }
-        catch
+        catch (Exception moveError)
         {
-            ForgetRow(job.TargetRelative);
+            ForgetRow(job.TargetRelative, moveError);
             throw;
         }
         return new CopyResult(job, CopyOutcome.Copied, copy.Hash, null);
     }
 
-    private void ForgetRow(string relativePath)
+    private void ForgetRow(string relativePath, Exception moveError)
     {
         try
         {
             _index.Remove(relativePath);
         }
-        catch (Exception e) when (e is SqliteException or IOException)
+        catch (SqliteException e)
         {
-            // The move failure is what gets reported; Reconcile drops this row on the next run.
+            throw new IndexUndoFailedException(
+                $"{moveError.Message} Shoebox could not undo the index row for {relativePath}: {e.Message}", e);
         }
     }
 
@@ -224,7 +225,7 @@ public sealed class CopyEngine
     {
         DirectoryNotFoundException => !Directory.Exists(targetRoot),
         IOException io => FatalHResults.Contains(io.HResult),
-        SqliteException => true,
+        SqliteException or IndexUndoFailedException => true,
         _ => false,
     };
 
@@ -276,6 +277,8 @@ public sealed class CopyEngine
     private static FileStream OpenPartialForReading(string path) => new(
         path, FileMode.Open, FileAccess.Read, FileShare.Read,
         bufferSize: 0, FileOptions.Asynchronous | FileOptions.SequentialScan);
+
+    private sealed class IndexUndoFailedException(string message, Exception inner) : Exception(message, inner);
 
     private readonly record struct SourceStamp(long Size, DateTime WriteUtc, DateTime CreationUtc)
     {

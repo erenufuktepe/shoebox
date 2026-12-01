@@ -121,21 +121,28 @@ public class CopyEngineTests
     }
 
     [Fact]
-    public async Task MoveAndRemoveBothFail_ReportsMoveError_AndLeavesNoPartial()
+    public async Task MoveAndRemoveBothFail_StopsRun_WithMoveError_AndLeavesNoPartial()
     {
         using var f = new Fixture();
-        var job = f.Job(f.AddSource("IMG_0009.HEIC", Bytes(52, 1000)));
-        var occupied = f.TargetPath(job);
+        var bytes = Bytes(52, 1000);
+        var blocked = f.Job(f.AddSource("IMG_0009.HEIC", bytes));
+        var twin = f.Job(f.AddSource("IMG_0009(1).HEIC", bytes));
+        var occupied = f.TargetPath(blocked);
         Directory.CreateDirectory(Path.GetDirectoryName(occupied)!);
         File.WriteAllText(occupied, "someone else's file");
         var failing = new FailingIndex(f.Index) { FailRemove = true };
 
-        var result = Assert.Single(await f.Engine(index: failing)
-            .RunAsync(f.Plan(job), f.TargetRoot, new RecordingProgress(), CancellationToken.None));
+        var results = await f.Engine(parallel: 1, index: failing)
+            .RunAsync(f.Plan(blocked, twin), f.TargetRoot, new RecordingProgress(), CancellationToken.None);
 
-        Assert.Equal(CopyOutcome.Failed, result.Outcome);
-        Assert.DoesNotContain("disk I/O error", result.Error);
+        Assert.All(results, r => Assert.Equal(CopyOutcome.Failed, r.Outcome));
+        var error = results[0].Error;
+        Assert.Contains("already exists", error);
+        Assert.Contains("could not undo the index row", error);
+        Assert.Equal(error, results[1].Error);
+        Assert.Equal(1, failing.AddCalls);
         Assert.Equal("someone else's file", File.ReadAllText(occupied));
+        Assert.False(File.Exists(f.TargetPath(twin)));
         Assert.Empty(f.Partials());
     }
 
