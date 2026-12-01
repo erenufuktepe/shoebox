@@ -12,7 +12,7 @@ using Directory = MetadataExtractor.Directory;
 
 namespace Shoebox.Core.Metadata;
 
-public sealed partial class MetadataReader
+public sealed partial class MetadataReader : IMetadataReader
 {
     public MediaMetadata Read(string path)
     {

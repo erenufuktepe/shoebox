@@ -1,0 +1,245 @@
+using Shoebox.Core.Copying;
+using Shoebox.Core.Metadata;
+using Shoebox.Core.Model;
+using Shoebox.Core.Options;
+using Shoebox.Core.Places;
+using Shoebox.Core.Reporting;
+using Shoebox.Core.Session;
+using Shoebox.Core.Tests.TestSupport;
+
+namespace Shoebox.Core.Tests;
+
+public sealed class ShoeboxServiceTests : IDisposable
+{
+    private const string IstanbulFolder = "2026/2026-07 Istanbul, Türkiye";
+    private static readonly DateTime July4 = new(2026, 7, 4, 10, 0, 0);
+    private static readonly GeoPoint Sultanahmet = new(41.0054, 28.9768);
+
+    private readonly TempDir _source = new();
+    private readonly TempDir _target = new();
+    private readonly FakeReader _reader = new();
+    private readonly ShoeboxService _service;
+
+    public ShoeboxServiceTests()
+    {
+        _service = new ShoeboxService(
+            new IstanbulEverywhere(), new Sha256FileHasher(),
+            new FixedClock(new DateTimeOffset(2026, 11, 30, 14, 0, 0, TimeSpan.Zero)),
+            _reader, TimeZoneInfo.Utc);
+    }
+
+    public void Dispose()
+    {
+        _source.Dispose();
+        _target.Dispose();
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private sealed class IstanbulEverywhere : IPlaceLookup
+    {
+        public Place? Find(GeoPoint p) => new("Istanbul", null, "Türkiye");
+    }
+
+    private sealed class FakeReader : IMetadataReader
+    {
+        public Dictionary<string, MediaMetadata> ByName { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public MediaMetadata Read(string path) =>
+            ByName.TryGetValue(Path.GetFileName(path), out var m) ? m : MediaMetadata.Empty;
+    }
+
+    private sealed class Ignore<T> : IProgress<T>
+    {
+        public void Report(T value)
+        {
+        }
+    }
+
+    private sealed class CancelOnFirst(CancellationTokenSource cts) : IProgress<CopyProgress>
+    {
+        public void Report(CopyProgress value) => cts.Cancel();
+    }
+
+    private void AddPhoto(string name, DateTime taken)
+    {
+        File.WriteAllText(Path.Combine(_source.Path, name), "photo " + name);
+        _reader.ByName[name] = MediaMetadata.Empty with { ExifLocal = taken, Location = Sultanahmet, Make = "Apple" };
+    }
+
+    private void AddScreenshot(string name, DateTime taken)
+    {
+        File.WriteAllText(Path.Combine(_source.Path, name), "shot " + name);
+        _reader.ByName[name] = MediaMetadata.Empty with { ExifLocal = taken, ScreenshotTag = true };
+    }
+
+    private void AddDefaultLibrary()
+    {
+        AddPhoto("IMG_0001.JPG", July4);
+        AddPhoto("IMG_0002.JPG", July4.AddHours(2));
+        AddScreenshot("IMG_0003.PNG", new DateTime(2025, 3, 1, 9, 0, 0));
+    }
+
+    private string TargetFile(string relative) =>
+        Path.Combine(_target.Path, relative.Replace('/', Path.DirectorySeparatorChar));
+
+    private Task<PreviewSession> ScanAsync(ShoeboxOptions? options = null) =>
+        _service.ScanAsync(_source.Path, _target.Path, options ?? ShoeboxOptions.Default,
+            new Ignore<string>(), CancellationToken.None);
+
+    private async Task<RunSummary> CopyAsync(PreviewSession session)
+    {
+        var (plan, _) = await _service.PlanAsync(session, CancellationToken.None);
+        return await _service.CopyAsync(plan, session, new Ignore<CopyProgress>(), CancellationToken.None);
+    }
+
+    private async Task<RunSummary> RunAsync(ShoeboxOptions? options = null) =>
+        await CopyAsync(await ScanAsync(options));
+
+    [Fact]
+    public async Task FullRun_CopiesIntoEventAndScreenshotFolders()
+    {
+        AddDefaultLibrary();
+
+        var session = await ScanAsync();
+        var (plan, warning) = await _service.PlanAsync(session, CancellationToken.None);
+        var summary = await _service.CopyAsync(plan, session, new Ignore<CopyProgress>(), CancellationToken.None);
+
+        Assert.Null(warning);
+        Assert.Equal(IstanbulFolder, Assert.Single(session.Result.Events).Folder);
+        Assert.Equal(3, summary.Copied);
+        Assert.Equal(0, summary.Failed);
+        Assert.Equal("photo IMG_0001.JPG", File.ReadAllText(TargetFile($"{IstanbulFolder}/IMG_0001.JPG")));
+        Assert.True(File.Exists(TargetFile($"{IstanbulFolder}/IMG_0002.JPG")));
+        Assert.True(File.Exists(TargetFile("Screenshots/2025/IMG_0003.PNG")));
+        Assert.True(File.Exists(TargetFile(".shoebox/runs/20261130-140000.txt")));
+    }
+
+    [Fact]
+    public async Task SecondRun_CopiesNothing_AndKeepsFolders()
+    {
+        AddDefaultLibrary();
+        await RunAsync();
+
+        var session = await ScanAsync();
+        var summary = await CopyAsync(session);
+
+        var e = Assert.Single(session.Result.Events);
+        Assert.True(e.IsExisting);
+        Assert.Equal(IstanbulFolder, e.Folder);
+        Assert.Equal(2, e.Items.Count);
+        Assert.Single(session.Result.ScreenshotsByYear[2025]);
+        Assert.Equal(0, summary.Copied);
+        Assert.Equal(3, summary.AlreadyPresent);
+        Assert.Equal(0, summary.Recopied);
+    }
+
+    [Fact]
+    public async Task RenamedEvent_OverCapItems_LandInRenamedFolderNextRun()
+    {
+        AddPhoto("IMG_0001.JPG", July4);
+        AddPhoto("IMG_0002.JPG", July4.AddHours(2));
+        var capped = ShoeboxOptions.Default with { CapBytes = 20 };
+
+        var first = await ScanAsync(capped);
+        first.RenamePlace(first.Result.Events.Single().Id, "Cappadocia, Türkiye");
+        var run1 = await CopyAsync(first);
+        var run2 = await RunAsync(capped);
+
+        const string renamed = "2026/2026-07 Cappadocia, Türkiye";
+        Assert.Equal(1, run1.Copied);
+        Assert.Equal(1, run1.OverCap);
+        Assert.True(run1.CapReached);
+        Assert.Equal(1, run2.Copied);
+        Assert.True(File.Exists(TargetFile($"{renamed}/IMG_0001.JPG")));
+        Assert.True(File.Exists(TargetFile($"{renamed}/IMG_0002.JPG")));
+        Assert.False(Directory.Exists(TargetFile(IstanbulFolder)));
+    }
+
+    [Fact]
+    public async Task DeletedTargetFile_IsRecopied()
+    {
+        AddDefaultLibrary();
+        await RunAsync();
+        File.Delete(TargetFile($"{IstanbulFolder}/IMG_0002.JPG"));
+
+        var summary = await RunAsync();
+
+        Assert.Equal(1, summary.Recopied);
+        Assert.Equal(1, summary.Copied);
+        Assert.Equal(2, summary.AlreadyPresent);
+        Assert.Equal("photo IMG_0002.JPG", File.ReadAllText(TargetFile($"{IstanbulFolder}/IMG_0002.JPG")));
+    }
+
+    [Fact]
+    public async Task TargetInsideSource_Rejected()
+    {
+        AddDefaultLibrary();
+        var inside = Directory.CreateDirectory(Path.Combine(_source.Path, "Backup")).FullName;
+
+        await Assert.ThrowsAsync<ArgumentException>(() => _service.ScanAsync(
+            _source.Path, inside, ShoeboxOptions.Default, new Ignore<string>(), CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => _service.ScanAsync(
+            _source.Path, _source.Path + Path.DirectorySeparatorChar, ShoeboxOptions.Default,
+            new Ignore<string>(), CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => _service.ScanAsync(
+            _source.Path, Path.Combine(_target.Path, "missing"), ShoeboxOptions.Default,
+            new Ignore<string>(), CancellationToken.None));
+        Assert.False(Directory.Exists(Path.Combine(inside, ".shoebox")));
+    }
+
+    [Fact]
+    public async Task SourceUnchanged_AfterFullRun()
+    {
+        AddDefaultLibrary();
+        var before = Snapshot(_source.Path);
+
+        await RunAsync();
+        await _service.VerifyDriveAsync(_target.Path, new Ignore<CopyProgress>(), CancellationToken.None);
+        await RunAsync();
+
+        Assert.Equal(before, Snapshot(_source.Path));
+    }
+
+    [Fact]
+    public async Task VerifyDrive_FindsCorruptedFile()
+    {
+        AddDefaultLibrary();
+        await RunAsync();
+        Assert.Empty(await _service.VerifyDriveAsync(_target.Path, new Ignore<CopyProgress>(), CancellationToken.None));
+        var corrupted = TargetFile($"{IstanbulFolder}/IMG_0001.JPG");
+        var bytes = File.ReadAllBytes(corrupted);
+        bytes[0] ^= 0xFF;
+        File.WriteAllBytes(corrupted, bytes);
+
+        var bad = await _service.VerifyDriveAsync(_target.Path, new Ignore<CopyProgress>(), CancellationToken.None);
+        var summary = await RunAsync();
+
+        Assert.Equal($"{IstanbulFolder}/IMG_0001.JPG", Assert.Single(bad).RelativePath);
+        Assert.Equal(1, summary.Copied);
+        Assert.Equal("photo IMG_0001.JPG", File.ReadAllText(TargetFile($"{IstanbulFolder}/IMG_0001 (2).JPG")));
+    }
+
+    [Fact]
+    public async Task CancelledCopy_Throws_AndWritesNoReport()
+    {
+        AddDefaultLibrary();
+        var session = await ScanAsync();
+        var (plan, _) = await _service.PlanAsync(session, CancellationToken.None);
+        using var cts = new CancellationTokenSource();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            _service.CopyAsync(plan, session, new CancelOnFirst(cts), cts.Token));
+
+        Assert.False(Directory.Exists(TargetFile(".shoebox/runs")));
+    }
+
+    private static List<string> Snapshot(string root) =>
+        new DirectoryInfo(root).EnumerateFiles("*", SearchOption.AllDirectories)
+            .OrderBy(f => f.FullName, StringComparer.Ordinal)
+            .Select(f => $"{f.FullName}|{f.Length}|{f.LastWriteTimeUtc.Ticks}|{f.CreationTimeUtc.Ticks}|{f.Attributes}")
+            .ToList();
+}

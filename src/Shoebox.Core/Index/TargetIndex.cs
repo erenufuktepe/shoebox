@@ -158,6 +158,19 @@ public sealed class TargetIndex : IDisposable, ICopyIndex
         }
     }
 
+    public IReadOnlyList<IndexedFile> Files()
+    {
+        lock (_gate)
+        {
+            using var cmd = Command($"SELECT {FileColumns} FROM files ORDER BY rel_path");
+            using var reader = cmd.ExecuteReader();
+            var files = new List<IndexedFile>();
+            while (reader.Read())
+                files.Add(ReadFile(reader));
+            return files;
+        }
+    }
+
     public IReadOnlyList<IndexedFile> Reconcile(string targetRoot)
     {
         lock (_gate)

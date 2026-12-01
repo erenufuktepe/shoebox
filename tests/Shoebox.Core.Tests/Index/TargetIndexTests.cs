@@ -34,6 +34,17 @@ public class TargetIndexTests
     }
 
     [Fact]
+    public void Files_ListsEveryRow()
+    {
+        using var dir = new TempDir();
+        using var index = TargetIndex.Open(dir.Path);
+        index.TryAddFile(File("h2", "b/b.jpg"));
+        index.TryAddFile(File("h1", "a/a.jpg"));
+
+        Assert.Equal(["a/a.jpg", "b/b.jpg"], index.Files().Select(f => f.RelativePath));
+    }
+
+    [Fact]
     public void TryAddFile_DuplicateHash_False()
     {
         using var dir = new TempDir();
