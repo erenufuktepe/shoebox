@@ -13,6 +13,7 @@ namespace Shoebox.App;
 public partial class App : Application
 {
     private const int ThumbnailSize = 128;
+    private const int ThumbnailsKept = 2000;
 
     private MainViewModel? _main;
 
@@ -38,7 +39,7 @@ public partial class App : Application
             new Sha256FileHasher(settings.Options.BufferBytes),
             TimeProvider.System));
 
-        _main = new MainViewModel(service, store, settings, new WpfDialogs(), new ThumbnailCache(ThumbnailSize));
+        _main = new MainViewModel(service, store, settings, new WpfDialogs(), new ThumbnailCache(ThumbnailSize, ThumbnailsKept));
         MainWindow = new MainWindow { DataContext = _main };
         MainWindow.Show();
     }

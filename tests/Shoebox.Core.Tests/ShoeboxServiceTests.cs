@@ -116,6 +116,7 @@ public sealed class ShoeboxServiceTests : IDisposable
         Assert.True(File.Exists(TargetFile($"{IstanbulFolder}/IMG_0002.JPG")));
         Assert.True(File.Exists(TargetFile("Screenshots/2025/IMG_0003.PNG")));
         Assert.True(File.Exists(TargetFile(".shoebox/runs/20261130-140000.txt")));
+        Assert.Equal(TargetFile(".shoebox/runs/20261130-140000.txt"), summary.ReportPath);
     }
 
     [Fact]

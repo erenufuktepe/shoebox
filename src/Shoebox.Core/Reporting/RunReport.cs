@@ -13,7 +13,8 @@ public sealed record RunSummary(
     long Bytes,
     TimeSpan Duration,
     bool CapReached,
-    IReadOnlyList<(string Path, string Error)> Failures);
+    IReadOnlyList<(string Path, string Error)> Failures,
+    string? ReportPath = null);
 
 public static class RunReport
 {

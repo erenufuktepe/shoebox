@@ -8,8 +8,9 @@ namespace Shoebox.App.ViewModels;
 
 public sealed class ItemViewModel(MediaItem item, bool isOnDrive, ThumbnailCache thumbnails) : ObservableObject
 {
-    private bool _requested;
-    private BitmapSource? _thumbnail;
+    private WeakReference<BitmapSource>? _thumbnail;
+    private bool _loading;
+    private bool _failed;
 
     public string Path => item.File.Path;
 
@@ -27,16 +28,19 @@ public sealed class ItemViewModel(MediaItem item, bool isOnDrive, ThumbnailCache
         $"{FileName}{Environment.NewLine}{item.TakenLocal:g}{(item.DateGuessed ? " (date guessed)" : "")}");
 
     // Read only by bindings of realized containers, so thumbnails load for visible items only.
+    // Held weakly: an on-screen Image keeps it alive, the bounded cache decides the rest.
     public BitmapSource? Thumbnail
     {
         get
         {
-            if (!_requested)
+            if (_thumbnail is not null && _thumbnail.TryGetTarget(out var thumbnail))
+                return thumbnail;
+            if (!_loading && !_failed)
             {
-                _requested = true;
+                _loading = true;
                 _ = LoadThumbnailAsync();
             }
-            return _thumbnail;
+            return null;
         }
     }
 
@@ -45,8 +49,13 @@ public sealed class ItemViewModel(MediaItem item, bool isOnDrive, ThumbnailCache
     private async Task LoadThumbnailAsync()
     {
         var thumbnail = await thumbnails.GetAsync(Path);
-        if (thumbnail is null) return;
-        _thumbnail = thumbnail;
+        _loading = false;
+        if (thumbnail is null)
+        {
+            _failed = true;
+            return;
+        }
+        _thumbnail = new WeakReference<BitmapSource>(thumbnail);
         OnPropertyChanged(nameof(Thumbnail));
         OnPropertyChanged(nameof(ShowIcon));
     }

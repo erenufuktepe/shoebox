@@ -1,4 +1,3 @@
-using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Shoebox.App.Services;
@@ -99,11 +98,10 @@ public sealed partial class MainViewModel : ObservableObject
             return;
 
         Progress.SetStatus("Copying…");
-        var started = DateTime.Now;
         var summary = await service.CopyAsync(plan, session, new Progress<CopyProgress>(Progress.Report), ct);
         Preview.Clear();
         Messages.Info("Copy finished. Scan again to see what is left.");
-        _dialogs.ShowReport("Copy finished", RunReport.Format(summary), LatestReport(session.Target, started));
+        _dialogs.ShowReport("Copy finished", RunReport.Format(summary), summary.ReportPath);
     });
 
     private bool CanCopy() => IsIdle() && Preview.Session is not null;
@@ -164,16 +162,5 @@ public sealed partial class MainViewModel : ObservableObject
             "They are left on the drive (Shoebox never deletes on the drive) and will be copied again " +
             "as \"name (2)\" on the next run. You can delete the bad ones by hand." + Environment.NewLine +
             Environment.NewLine + string.Join(Environment.NewLine, bad);
-    }
-
-    private static string? LatestReport(string target, DateTime since)
-    {
-        var folder = Path.Combine(target, ".shoebox", "runs");
-        if (!Directory.Exists(folder)) return null;
-        return new DirectoryInfo(folder).EnumerateFiles("*.txt")
-            .Where(f => f.LastWriteTime >= since.AddSeconds(-2))
-            .OrderByDescending(f => f.LastWriteTime)
-            .Select(f => f.FullName)
-            .FirstOrDefault();
     }
 }

@@ -65,12 +65,14 @@ public sealed partial class PreviewViewModel(IDialogs dialogs, MessageBarViewMod
 
     public void Load(PreviewSession session)
     {
+        thumbnails.Clear();
         Session = session;
         Rebuild(selectKey: null);
     }
 
     public void Clear()
     {
+        thumbnails.Clear();
         Session = null;
         _all = [];
         Events = null;

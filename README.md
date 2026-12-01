@@ -15,3 +15,5 @@ Windows app that copies an iCloud Photos folder into date/place event folders. I
 ## Credits
 
 Place names: GeoNames (geonames.org), CC BY 4.0
+
+Thumbnail grid: VirtualizingWrapPanel (github.com/sbaeumlisberger/VirtualizingWrapPanel), MIT

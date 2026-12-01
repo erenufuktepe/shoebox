@@ -62,8 +62,8 @@ public sealed class ShoeboxService
             SaveFolders(index, plan, s.Result);
             var results = await new CopyEngine(index, s.Options).RunAsync(plan, s.Target, p, ct);
             var summary = Summarize(plan, results, s.Recopied, _clock.GetElapsedTime(started));
-            RunReport.Save(s.Target, summary, TimeZoneInfo.ConvertTime(_clock.GetUtcNow(), _zone).DateTime);
-            return summary;
+            var reportPath = RunReport.Save(s.Target, summary, TimeZoneInfo.ConvertTime(_clock.GetUtcNow(), _zone).DateTime);
+            return summary with { ReportPath = reportPath };
         }, ct);
 
     public Task<IReadOnlyList<IndexedFile>> VerifyDriveAsync(
