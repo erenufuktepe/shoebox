@@ -5,11 +5,12 @@ using Shoebox.Core.Model;
 
 namespace Shoebox.Core.Places;
 
-public sealed record PlaceRow(string Name, string? Admin1, string Country, double Lat, double Lon);
+public sealed record PlaceRow(string Name, string? Admin1, string Country, double Lat, double Lon, long Population);
 
 public sealed class GeoNamesPlaceLookup : IPlaceLookup
 {
     private const double CellDegrees = 0.5;
+    private const double NearbyKm = 15;
     private const double KmPerDegreeLat = 111.32;
     private const string ResourceName = "Shoebox.Core.Places.Resources.places.tsv.gz";
 
@@ -41,9 +42,11 @@ public sealed class GeoNamesPlaceLookup : IPlaceLookup
 
     public Place? Find(GeoPoint p)
     {
-        var (nearest, distanceKm) = Nearest(p);
+        var (nearest, distanceKm, biggestNearby) = Search(p);
         if (nearest is null)
             return null;
+        if (biggestNearby is not null)
+            return new Place(biggestNearby.Name, biggestNearby.Admin1, biggestNearby.Country);
         if (distanceKm <= _radiusKm)
             return new Place(nearest.Name, nearest.Admin1, nearest.Country);
         if (distanceKm <= _regionRadiusKm)
@@ -51,7 +54,7 @@ public sealed class GeoNamesPlaceLookup : IPlaceLookup
         return null;
     }
 
-    private (PlaceRow? Row, double DistanceKm) Nearest(GeoPoint p)
+    private (PlaceRow? Nearest, double DistanceKm, PlaceRow? BiggestNearby) Search(GeoPoint p)
     {
         var latSpan = (int)Math.Ceiling(_regionRadiusKm / KmPerDegreeLat / CellDegrees);
         var centerLat = CellOf(p.Lat);
@@ -64,6 +67,8 @@ public sealed class GeoNamesPlaceLookup : IPlaceLookup
 
         PlaceRow? best = null;
         var bestKm = double.MaxValue;
+        PlaceRow? biggest = null;
+        var nearbyKm = Math.Min(NearbyKm, _radiusKm);
         var minLatCell = Math.Max(centerLat - latSpan, CellOf(-90));
         var maxLatCell = Math.Min(centerLat + latSpan, CellOf(90));
         for (var latCell = minLatCell; latCell <= maxLatCell; latCell++)
@@ -81,10 +86,12 @@ public sealed class GeoNamesPlaceLookup : IPlaceLookup
                         best = row;
                         bestKm = km;
                     }
+                    if (km <= nearbyKm && (biggest is null || row.Population > biggest.Population))
+                        biggest = row;
                 }
             }
         }
-        return (best, bestKm);
+        return (best, bestKm, biggest);
     }
 
     private static int CellOf(double degrees) => (int)Math.Floor(degrees / CellDegrees);
@@ -107,7 +114,10 @@ public sealed class GeoNamesPlaceLookup : IPlaceLookup
                 f[1].Length == 0 ? null : f[1],
                 f[2],
                 double.Parse(f[3], CultureInfo.InvariantCulture),
-                double.Parse(f[4], CultureInfo.InvariantCulture));
+                double.Parse(f[4], CultureInfo.InvariantCulture),
+                f.Length > 5 && long.TryParse(f[5], NumberStyles.None, CultureInfo.InvariantCulture, out var population)
+                    ? population
+                    : 0);
         }
     }
 }

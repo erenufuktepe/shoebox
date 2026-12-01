@@ -46,14 +46,17 @@ $rows = 0
 try {
     foreach ($line in [System.IO.File]::ReadLines($citiesTxt, $utf8)) {
         $f = $line.Split("`t")
-        if ($f.Length -lt 11) { continue }
+        if ($f.Length -lt 15) { continue }
+        if ($f[7] -eq 'PPLX') { continue }
         $country = $countries[$f[8]]
         if (-not $country) { continue }
         $region = $admin1[$f[8] + '.' + $f[10]]
         if (-not $region) { $region = '' }
         $lat = [math]::Round([double]::Parse($f[4], $inv), 4).ToString('0.####', $inv)
         $lon = [math]::Round([double]::Parse($f[5], $inv), 4).ToString('0.####', $inv)
-        $writer.WriteLine(($f[1], $region, $country, $lat, $lon) -join "`t")
+        $population = 0L
+        [void][long]::TryParse($f[14], [System.Globalization.NumberStyles]::None, $inv, [ref]$population)
+        $writer.WriteLine(($f[1], $region, $country, $lat, $lon, $population.ToString($inv)) -join "`t")
         $rows++
     }
 }
