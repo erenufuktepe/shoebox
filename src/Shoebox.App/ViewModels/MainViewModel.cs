@@ -90,12 +90,12 @@ public sealed partial class MainViewModel : ObservableObject
         var service = await _service;
         var session = Preview.Session!;
         var (plan, warning) = await service.PlanAsync(session, ct);
-        if (plan.Jobs.Count == 0)
+        if (plan.Jobs.Count == 0 && session.Dropped.Count == 0)
         {
             Messages.Info("Nothing to copy: everything downloaded is already on the drive.");
             return;
         }
-        if (!_dialogs.Confirm("Copy to the drive", CopyConfirmation.Text(plan, warning, session.Target)))
+        if (plan.Jobs.Count > 0 && !_dialogs.Confirm("Copy to the drive", CopyConfirmation.Text(plan, warning, session.Target)))
             return;
 
         Progress.SetStatus("Copying…");

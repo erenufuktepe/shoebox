@@ -1,4 +1,5 @@
 using Shoebox.Core.Grouping;
+using Shoebox.Core.Index;
 using Shoebox.Core.Model;
 using Shoebox.Core.Options;
 
@@ -16,14 +17,14 @@ public sealed class PreviewSession
         ShoeboxOptions options,
         GroupingResult grouping,
         IReadOnlyList<string> notDownloaded,
-        int recopied,
+        IReadOnlyList<IndexedFile> dropped,
         IReadOnlySet<string> onDrive)
     {
         Source = source;
         Target = target;
         Options = options;
         NotDownloaded = notDownloaded;
-        Recopied = recopied;
+        Dropped = dropped;
         _onDrive = onDrive;
         _events = grouping.Events.OrderBy(e => e.Start).ToList();
         _screenshots = grouping.ScreenshotsByYear.ToDictionary(p => p.Key, p => p.Value.ToList());
@@ -40,7 +41,7 @@ public sealed class PreviewSession
 
     public IReadOnlyList<string> NotDownloaded { get; }
 
-    public int Recopied { get; }
+    public IReadOnlyList<IndexedFile> Dropped { get; }
 
     public bool IsOnDrive(MediaItem item) => _onDrive.Contains(item.File.Path);
 

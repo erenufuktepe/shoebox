@@ -208,13 +208,47 @@ public sealed class TargetIndex : IDisposable, ICopyIndex
 
             using var tx = _connection.BeginTransaction();
             foreach (var file in stale)
-            {
-                using var delete = Command("DELETE FROM files WHERE rel_path = $r", tx);
-                delete.Parameters.AddWithValue("$r", file.RelativePath);
-                delete.ExecuteNonQuery();
-            }
+                MoveToDropped(file, tx);
             tx.Commit();
             return stale;
+        }
+    }
+
+    public void Drop(IndexedFile file)
+    {
+        lock (_gate)
+        {
+            using var tx = _connection.BeginTransaction();
+            MoveToDropped(file, tx);
+            tx.Commit();
+        }
+    }
+
+    public IReadOnlyList<IndexedFile> Dropped()
+    {
+        lock (_gate)
+        {
+            using var cmd = Command($"SELECT {FileColumns} FROM dropped ORDER BY rel_path");
+            using var reader = cmd.ExecuteReader();
+            var files = new List<IndexedFile>();
+            while (reader.Read())
+                files.Add(ReadFile(reader));
+            return files;
+        }
+    }
+
+    public void ClearDropped(IEnumerable<string> relativePaths)
+    {
+        lock (_gate)
+        {
+            using var tx = _connection.BeginTransaction();
+            foreach (var path in relativePaths)
+            {
+                using var cmd = Command("DELETE FROM dropped WHERE rel_path = $r", tx);
+                cmd.Parameters.AddWithValue("$r", path);
+                cmd.ExecuteNonQuery();
+            }
+            tx.Commit();
         }
     }
 
@@ -230,6 +264,25 @@ public sealed class TargetIndex : IDisposable, ICopyIndex
 
     public void Dispose() => _connection.Dispose();
 
+    private void MoveToDropped(IndexedFile file, SqliteTransaction tx)
+    {
+        using var delete = Command("DELETE FROM files WHERE rel_path = $r", tx);
+        delete.Parameters.AddWithValue("$r", file.RelativePath);
+        delete.ExecuteNonQuery();
+
+        using var insert = Command(
+            $"INSERT OR REPLACE INTO dropped ({FileColumns}, dropped_at) VALUES ($h, $z, $r, $sp, $ss, $w, $e, $d)", tx);
+        insert.Parameters.AddWithValue("$h", file.Hash);
+        insert.Parameters.AddWithValue("$z", file.Size);
+        insert.Parameters.AddWithValue("$r", file.RelativePath);
+        insert.Parameters.AddWithValue("$sp", file.SourcePath);
+        insert.Parameters.AddWithValue("$ss", file.SourceSize);
+        insert.Parameters.AddWithValue("$w", file.SourceWriteUtc.ToUniversalTime().Ticks);
+        insert.Parameters.AddWithValue("$e", file.EventId?.ToString() ?? (object)DBNull.Value);
+        insert.Parameters.AddWithValue("$d", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+        insert.ExecuteNonQuery();
+    }
+
     private void CreateSchema()
     {
         using var cmd = Command("""
@@ -242,6 +295,9 @@ public sealed class TargetIndex : IDisposable, ICopyIndex
             CREATE TABLE IF NOT EXISTS events (
                 id TEXT PRIMARY KEY, folder TEXT, start TEXT, end TEXT, lat REAL, lon REAL);
             CREATE TABLE IF NOT EXISTS assignments (source_path TEXT PRIMARY KEY, folder TEXT);
+            CREATE TABLE IF NOT EXISTS dropped (
+                hash TEXT, size INTEGER, rel_path TEXT PRIMARY KEY, source_path TEXT,
+                source_size INTEGER, source_write_utc INTEGER, event_id TEXT, dropped_at TEXT);
             """);
         cmd.ExecuteNonQuery();
     }

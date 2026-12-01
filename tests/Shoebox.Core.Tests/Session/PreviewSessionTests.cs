@@ -32,7 +32,7 @@ public class PreviewSessionTests
         params string[] onDrive) =>
         new(@"C:\Source", @"D:\Target", ShoeboxOptions.Default,
             new GroupingResult(events.ToList(), screenshots ?? new Dictionary<int, List<MediaItem>>()),
-            [], 0, new HashSet<string>(onDrive, StringComparer.OrdinalIgnoreCase));
+            [], [], new HashSet<string>(onDrive, StringComparer.OrdinalIgnoreCase));
 
     private static string P(string name) => Path.Combine(Items.DefaultDirectory, name);
 

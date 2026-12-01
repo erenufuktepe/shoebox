@@ -227,5 +227,29 @@ public class TargetIndexTests
         Assert.Null(index.FindByHash("hm"));
         Assert.Null(index.FindByHash("hr"));
         Assert.NotNull(index.FindByHash("hi"));
+        Assert.Equal([missing, resized], index.Dropped().Select(d => d.RelativePath).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Drop_MovesRowToDropped_UntilCleared()
+    {
+        using var dir = new TempDir();
+        var kept = File("h1", "a/a.jpg");
+        var lost = File("h2", "a/b.jpg");
+        using (var index = TargetIndex.Open(dir.Path))
+        {
+            index.TryAddFile(kept);
+            index.TryAddFile(lost);
+            index.Drop(lost);
+        }
+
+        using var reopened = TargetIndex.Open(dir.Path);
+        Assert.Null(reopened.FindByHash("h2"));
+        Assert.Equal(lost, Assert.Single(reopened.Dropped()));
+
+        reopened.ClearDropped(["a/b.jpg"]);
+
+        Assert.Empty(reopened.Dropped());
+        Assert.NotNull(reopened.FindByHash("h1"));
     }
 }

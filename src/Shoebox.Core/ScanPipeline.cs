@@ -31,7 +31,8 @@ internal sealed class ScanPipeline(IPlaceLookup places, IMetadataReader reader, 
         CopyEngine.CleanPartials(target);
         using var index = TargetIndex.Open(target);
         status.Report("Checking the drive…");
-        var recopied = index.Reconcile(target).Count;
+        index.Reconcile(target);
+        var dropped = index.Dropped();
 
         status.Report("Scanning…");
         var scan = _scanner.Scan(source, ct);
@@ -45,7 +46,7 @@ internal sealed class ScanPipeline(IPlaceLookup places, IMetadataReader reader, 
             .Where(i => index.TryGetBySource(i.File.Path, i.File.Size, i.File.LastWriteTimeUtc, out _))
             .Select(i => i.File.Path)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return new PreviewSession(source, target, options, grouping, scan.NotDownloaded, recopied, onDrive);
+        return new PreviewSession(source, target, options, grouping, scan.NotDownloaded, dropped, onDrive);
     }
 
     private async Task<MediaMetadata[]> ReadMetadataAsync(

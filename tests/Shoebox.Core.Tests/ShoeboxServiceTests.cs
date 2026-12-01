@@ -135,7 +135,8 @@ public sealed class ShoeboxServiceTests : IDisposable
         Assert.Single(session.Result.ScreenshotsByYear[2025]);
         Assert.Equal(0, summary.Copied);
         Assert.Equal(3, summary.AlreadyPresent);
-        Assert.Equal(0, summary.Recopied);
+        Assert.Equal(0, summary.CopiedAgain);
+        Assert.Empty(summary.MissingEverywhere);
     }
 
     [Fact]
@@ -169,10 +170,61 @@ public sealed class ShoeboxServiceTests : IDisposable
 
         var summary = await RunAsync();
 
-        Assert.Equal(1, summary.Recopied);
+        Assert.Equal(1, summary.CopiedAgain);
+        Assert.Empty(summary.MissingEverywhere);
         Assert.Equal(1, summary.Copied);
         Assert.Equal(2, summary.AlreadyPresent);
         Assert.Equal("photo IMG_0002.JPG", File.ReadAllText(TargetFile($"{IstanbulFolder}/IMG_0002.JPG")));
+    }
+
+    [Fact]
+    public async Task FileGoneFromDriveAndSource_IsReportedOnce()
+    {
+        AddDefaultLibrary();
+        await RunAsync();
+        File.Delete(TargetFile($"{IstanbulFolder}/IMG_0002.JPG"));
+        File.Delete(Path.Combine(_source.Path, "IMG_0002.JPG"));
+
+        var summary = await RunAsync();
+        var report = File.ReadAllText(summary.ReportPath!);
+        var next = await RunAsync();
+
+        Assert.Equal(0, summary.CopiedAgain);
+        Assert.Equal([$"{IstanbulFolder}/IMG_0002.JPG"], summary.MissingEverywhere);
+        Assert.Contains("Missing on the drive and no longer in the source: 1", report);
+        Assert.Contains($"{IstanbulFolder}/IMG_0002.JPG", report);
+        Assert.Empty(next.MissingEverywhere);
+    }
+
+    [Fact]
+    public async Task VerifyDropped_FileGoneFromSource_IsReportedNextRun()
+    {
+        AddDefaultLibrary();
+        await RunAsync();
+        var corrupted = TargetFile($"{IstanbulFolder}/IMG_0001.JPG");
+        File.WriteAllText(corrupted, "photo IMG_0001.JPX");
+        await _service.VerifyDriveAsync(_target.Path, new Ignore<CopyProgress>(), CancellationToken.None);
+        File.Delete(Path.Combine(_source.Path, "IMG_0001.JPG"));
+
+        var summary = await RunAsync();
+
+        Assert.Equal([$"{IstanbulFolder}/IMG_0001.JPG"], summary.MissingEverywhere);
+        Assert.Equal(0, summary.CopiedAgain);
+    }
+
+    [Fact]
+    public async Task DroppedFile_LeftOverCap_IsReportedWhenFinallyCopied()
+    {
+        AddDefaultLibrary();
+        await RunAsync();
+        File.Delete(TargetFile($"{IstanbulFolder}/IMG_0002.JPG"));
+
+        var capped = await RunAsync(ShoeboxOptions.Default with { CapBytes = 1 });
+        var later = await RunAsync();
+
+        Assert.Equal(0, capped.CopiedAgain);
+        Assert.Equal(1, capped.OverCap);
+        Assert.Equal(1, later.CopiedAgain);
     }
 
     [Fact]
@@ -221,6 +273,7 @@ public sealed class ShoeboxServiceTests : IDisposable
 
         Assert.Equal($"{IstanbulFolder}/IMG_0001.JPG", Assert.Single(verified.Bad).RelativePath);
         Assert.Equal(1, summary.Copied);
+        Assert.Equal(1, summary.CopiedAgain);
         Assert.Equal("photo IMG_0001.JPG", File.ReadAllText(TargetFile($"{IstanbulFolder}/IMG_0001 (2).JPG")));
     }
 

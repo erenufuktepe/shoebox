@@ -9,11 +9,12 @@ public sealed record RunSummary(
     int NotDownloaded,
     int OverCap,
     int Failed,
-    int Recopied,
+    int CopiedAgain,
     long Bytes,
     TimeSpan Duration,
     bool CapReached,
     IReadOnlyList<(string Path, string Error)> Failures,
+    IReadOnlyList<string> MissingEverywhere,
     string? ReportPath = null);
 
 public static class RunReport
@@ -29,7 +30,15 @@ public static class RunReport
         Line(text, $"Not downloaded: {Count(s.NotDownloaded)}");
         Line(text, $"Over the cap: {Count(s.OverCap)}");
         Line(text, $"Failed: {Count(s.Failed)}");
-        Line(text, $"Recopied (missing or changed on the drive): {Count(s.Recopied)}");
+        Line(text, $"Copied again this run: {Count(s.CopiedAgain)}");
+        Line(text, $"Missing on the drive and no longer in the source: {Count(s.MissingEverywhere.Count)}");
+        if (s.MissingEverywhere.Count > 0)
+        {
+            Line(text, "These photos may be gone: they are no longer on the drive and Shoebox did not find them " +
+                "in the source folder. Check the iPhone and iCloud before deleting anything.");
+            foreach (var path in s.MissingEverywhere)
+                Line(text, "  " + path);
+        }
         Line(text, $"Bytes copied: {s.Bytes.ToString("N0", CultureInfo.InvariantCulture)}");
         Line(text, string.Create(CultureInfo.InvariantCulture,
             $"Duration: {(int)s.Duration.TotalHours:00}:{s.Duration.Minutes:00}:{s.Duration.Seconds:00}"));

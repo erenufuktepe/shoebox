@@ -7,9 +7,10 @@ namespace Shoebox.Core.Tests.Reporting;
 public class RunReportTests
 {
     private static readonly RunSummary Summary = new(
-        Copied: 12, AlreadyPresent: 30, NotDownloaded: 4, OverCap: 7, Failed: 1, Recopied: 2,
+        Copied: 12, AlreadyPresent: 30, NotDownloaded: 4, OverCap: 7, Failed: 1, CopiedAgain: 2,
         Bytes: 5L * 1024 * 1024, Duration: TimeSpan.FromSeconds(83), CapReached: true,
-        Failures: [(@"C:\Source\IMG_0009.HEIC", "The copy did not verify after a retry.")]);
+        Failures: [(@"C:\Source\IMG_0009.HEIC", "The copy did not verify after a retry.")],
+        MissingEverywhere: ["2024/2024-05 Paris, France/IMG_0001.HEIC", "2024/2024-05 Paris, France/IMG_0002.MOV"]);
 
     [Fact]
     public void Format_ContainsCountsAndFailures()
@@ -21,7 +22,12 @@ public class RunReportTests
         Assert.Contains("Not downloaded: 4", text);
         Assert.Contains("Over the cap: 7", text);
         Assert.Contains("Failed: 1", text);
-        Assert.Contains("Recopied (missing or changed on the drive): 2", text);
+        Assert.Contains("Copied again this run: 2", text);
+        Assert.Contains("Missing on the drive and no longer in the source: 2", text);
+        Assert.Contains("2024/2024-05 Paris, France/IMG_0001.HEIC", text);
+        Assert.Contains("2024/2024-05 Paris, France/IMG_0002.MOV", text);
+        Assert.Contains("may be gone", text);
+        Assert.DoesNotContain("Recopied", text);
         Assert.Contains("Bytes copied: 5,242,880", text);
         Assert.Contains("Duration: 00:01:23", text);
         Assert.Contains("Cap reached: yes", text);
@@ -47,6 +53,15 @@ public class RunReportTests
 
         Assert.Contains("Cap reached: no", text);
         Assert.Contains("Failures: none", text);
+    }
+
+    [Fact]
+    public void Format_NothingMissing_SaysNone()
+    {
+        var text = RunReport.Format(Summary with { MissingEverywhere = [] });
+
+        Assert.Contains("Missing on the drive and no longer in the source: 0", text);
+        Assert.DoesNotContain("may be gone", text);
     }
 
     [Fact]

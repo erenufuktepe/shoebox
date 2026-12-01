@@ -61,8 +61,10 @@ public sealed class ShoeboxService
             using var index = TargetIndex.Open(s.Target);
             SaveFolders(index, plan, s.Result);
             var results = await new CopyEngine(index, s.Options).RunAsync(plan, s.Target, p, ct);
-            var summary = Summarize(plan, results, s.Recopied, _clock.GetElapsedTime(started));
+            var dropped = DroppedFiles.Sort(s.Dropped, SourcePaths(s), plan, results);
+            var summary = Summarize(plan, results, dropped, _clock.GetElapsedTime(started));
             var reportPath = RunReport.Save(s.Target, summary, TimeZoneInfo.ConvertTime(_clock.GetUtcNow(), _zone).DateTime);
+            index.ClearDropped(dropped.Settled);
             return summary with { ReportPath = reportPath };
         }, ct);
 
@@ -97,8 +99,14 @@ public sealed class ShoeboxService
         return events.Concat(screenshots).ToDictionary(h => h.Path);
     }
 
+    private static IEnumerable<string> SourcePaths(PreviewSession s) =>
+        s.Result.Events.SelectMany(e => e.Items)
+            .Concat(s.Result.ScreenshotsByYear.Values.SelectMany(l => l))
+            .Select(i => i.File.Path)
+            .Concat(s.NotDownloaded);
+
     private static RunSummary Summarize(
-        CopyPlan plan, IReadOnlyList<CopyResult> results, int recopied, TimeSpan duration)
+        CopyPlan plan, IReadOnlyList<CopyResult> results, DroppedFiles dropped, TimeSpan duration)
     {
         var copied = results.Where(r => r.Outcome == CopyOutcome.Copied).ToList();
         var failures = results.Where(r => r.Outcome == CopyOutcome.Failed)
@@ -112,11 +120,12 @@ public sealed class ShoeboxService
             NotDownloaded: Skipped(SkipReason.NotDownloaded),
             OverCap: Skipped(SkipReason.OverCap),
             Failed: failures.Count,
-            Recopied: recopied,
+            CopiedAgain: dropped.CopiedAgain,
             Bytes: copied.Sum(r => r.Job.Size),
             Duration: duration,
             CapReached: plan.CapReached,
-            Failures: failures);
+            Failures: failures,
+            MissingEverywhere: dropped.MissingEverywhere);
     }
 
     private VerifyResult Verify(
@@ -133,7 +142,7 @@ public sealed class ShoeboxService
             var file = files[i];
             if (!Matches(Path.Combine(target, file.RelativePath.Replace('/', Path.DirectorySeparatorChar)), file.Hash, ct))
             {
-                index.Remove(file.RelativePath);
+                index.Drop(file);
                 bad.Add(file);
             }
 
