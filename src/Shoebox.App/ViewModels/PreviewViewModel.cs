@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Shoebox.App.Services;
 using Shoebox.App.Thumbnails;
+using Shoebox.Core.Reporting;
 using Shoebox.Core.Session;
 
 namespace Shoebox.App.ViewModels;
@@ -14,7 +15,7 @@ public sealed partial class PreviewViewModel(IDialogs dialogs, MessageBarViewMod
     private IReadOnlyList<ItemViewModel> _selectedItems = [];
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasSession), nameof(NotDownloadedText), nameof(HasNotDownloaded))]
+    [NotifyPropertyChangedFor(nameof(HasSession), nameof(NotDownloadedText), nameof(HasNotDownloaded), nameof(ScanText))]
     private PreviewSession? _session;
 
     [ObservableProperty]
@@ -44,6 +45,19 @@ public sealed partial class PreviewViewModel(IDialogs dialogs, MessageBarViewMod
 
     public string NotDownloadedText => Session is null ? "" :
         $"Not downloaded yet: {Format.Count(Session.NotDownloaded.Count)} — right-click the folder → \"Always keep on this device\", then scan again.";
+
+    public string ScanText
+    {
+        get
+        {
+            if (Session is null) return "";
+            var byExtension = IgnoredFiles.ByExtension(Session.Ignored);
+            return $"Scanned: {Format.Count(Session.Scanned)}   " +
+                $"Ignored (not a photo or video): {Format.Count(Session.Ignored.Count)}" +
+                (byExtension.Length == 0 ? "" : $" ({byExtension})") + "   " +
+                $"Metadata unreadable: {Format.Count(Session.MetadataUnreadable)}";
+        }
+    }
 
     public IReadOnlyList<EventViewModel> MoveTargets =>
         _all.Where(e => !e.IsScreenshots && e != SelectedEvent).ToList();

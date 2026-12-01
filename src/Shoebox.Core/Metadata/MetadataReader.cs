@@ -28,7 +28,7 @@ public sealed partial class MetadataReader : IMetadataReader
         }
         catch
         {
-            return MediaMetadata.Empty;
+            return MediaMetadata.Unreadable;
         }
     }
 

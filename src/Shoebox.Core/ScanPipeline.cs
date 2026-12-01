@@ -46,7 +46,9 @@ internal sealed class ScanPipeline(IPlaceLookup places, IMetadataReader reader, 
             .Where(i => index.TryGetBySource(i.File.Path, i.File.Size, i.File.LastWriteTimeUtc, out _))
             .Select(i => i.File.Path)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return new PreviewSession(source, target, options, grouping, scan.NotDownloaded, dropped, onDrive);
+        var unreadable = scan.Files.Where((f, i) => metadata[i].ReadFailed && f.Size > 0).Count();
+        return new PreviewSession(
+            source, target, options, grouping, scan.NotDownloaded, dropped, onDrive, scan.Ignored, unreadable);
     }
 
     private async Task<MediaMetadata[]> ReadMetadataAsync(
@@ -75,7 +77,7 @@ internal sealed class ScanPipeline(IPlaceLookup places, IMetadataReader reader, 
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return MediaMetadata.Empty;
+            return MediaMetadata.Unreadable;
         }
     }
 

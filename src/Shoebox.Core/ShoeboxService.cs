@@ -63,7 +63,7 @@ public sealed class ShoeboxService
             SaveFolders(index, plan, s.Result);
             var results = await new CopyEngine(index, s.Options).RunAsync(plan, s.Target, p, ct);
             var dropped = DroppedFiles.Sort(s.Dropped, SourcePaths(s), plan, results);
-            var summary = Summarize(plan, results, dropped, _clock.GetElapsedTime(started));
+            var summary = Summarize(s, plan, results, dropped, _clock.GetElapsedTime(started));
             var saved = RunReport.TrySave(s.Target, summary, TimeZoneInfo.ConvertTime(_clock.GetUtcNow(), _zone).DateTime);
             if (saved.ReportPath is not null) ForgetSettled(index, dropped);
             return saved;
@@ -119,7 +119,7 @@ public sealed class ShoeboxService
             .Concat(s.NotDownloaded);
 
     private static RunSummary Summarize(
-        CopyPlan plan, IReadOnlyList<CopyResult> results, DroppedFiles dropped, TimeSpan duration)
+        PreviewSession s, CopyPlan plan, IReadOnlyList<CopyResult> results, DroppedFiles dropped, TimeSpan duration)
     {
         var copied = results.Where(r => r.Outcome == CopyOutcome.Copied).ToList();
         var failures = results.Where(r => r.Outcome == CopyOutcome.Failed)
@@ -128,6 +128,10 @@ public sealed class ShoeboxService
         int Skipped(SkipReason reason) => plan.Skipped.Count(x => x.Reason == reason);
 
         return new RunSummary(
+            Scanned: s.Scanned,
+            Ignored: s.Ignored.Count,
+            IgnoredByExtension: IgnoredFiles.ByExtension(s.Ignored),
+            MetadataUnreadable: s.MetadataUnreadable,
             Copied: copied.Count,
             AlreadyPresent: Skipped(SkipReason.AlreadyPresent) + results.Count(r => r.Outcome == CopyOutcome.Duplicate),
             NotDownloaded: Skipped(SkipReason.NotDownloaded),

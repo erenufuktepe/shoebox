@@ -4,6 +4,10 @@ using System.Text;
 namespace Shoebox.Core.Reporting;
 
 public sealed record RunSummary(
+    int Scanned,
+    int Ignored,
+    string IgnoredByExtension,
+    int MetadataUnreadable,
     int Copied,
     int AlreadyPresent,
     int NotDownloaded,
@@ -26,6 +30,10 @@ public static class RunReport
     public static string Format(RunSummary s)
     {
         var text = new StringBuilder();
+        Line(text, $"Scanned: {Count(s.Scanned)}");
+        Line(text, $"Ignored (not a photo or video): {Count(s.Ignored)}" +
+            (s.IgnoredByExtension.Length == 0 ? "" : $" ({s.IgnoredByExtension})"));
+        Line(text, $"Metadata unreadable: {Count(s.MetadataUnreadable)}");
         Line(text, $"Copied: {Count(s.Copied)}");
         Line(text, $"Already present: {Count(s.AlreadyPresent)}");
         Line(text, $"Not downloaded: {Count(s.NotDownloaded)}");
@@ -56,6 +64,7 @@ public static class RunReport
         }
 
         Line(text, "");
+        Line(text, Check(s));
         Line(text, VerifyAdvice);
         return text.ToString();
     }
@@ -91,6 +100,14 @@ public static class RunReport
         {
             return s with { ReportPath = null, ReportError = $"The run report could not be saved: {e.Message}" };
         }
+    }
+
+    private static string Check(RunSummary s)
+    {
+        var accounted = s.Copied + s.AlreadyPresent + s.NotDownloaded + s.OverCap + s.Failed + s.Ignored;
+        return $"Check: scanned {Count(s.Scanned)} = copied {Count(s.Copied)} + already present {Count(s.AlreadyPresent)} + " +
+            $"not downloaded {Count(s.NotDownloaded)} + over cap {Count(s.OverCap)} + failed {Count(s.Failed)} + " +
+            $"ignored {Count(s.Ignored)}: {(accounted == s.Scanned ? "OK" : "MISMATCH")}";
     }
 
     private static string Count(int n) => n.ToString("N0", CultureInfo.InvariantCulture);

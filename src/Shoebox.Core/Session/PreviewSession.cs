@@ -18,13 +18,19 @@ public sealed class PreviewSession
         GroupingResult grouping,
         IReadOnlyList<string> notDownloaded,
         IReadOnlyList<IndexedFile> dropped,
-        IReadOnlySet<string> onDrive)
+        IReadOnlySet<string> onDrive,
+        IReadOnlyList<string> ignored,
+        int metadataUnreadable)
     {
         Source = source;
         Target = target;
         Options = options;
         NotDownloaded = notDownloaded;
         Dropped = dropped;
+        Ignored = ignored;
+        MetadataUnreadable = metadataUnreadable;
+        Scanned = grouping.Events.Sum(e => e.Items.Count) + grouping.ScreenshotsByYear.Values.Sum(l => l.Count)
+            + notDownloaded.Count + ignored.Count;
         _onDrive = onDrive;
         _events = grouping.Events.OrderBy(e => e.Start).ToList();
         _screenshots = grouping.ScreenshotsByYear.ToDictionary(p => p.Key, p => p.Value.ToList());
@@ -42,6 +48,12 @@ public sealed class PreviewSession
     public IReadOnlyList<string> NotDownloaded { get; }
 
     public IReadOnlyList<IndexedFile> Dropped { get; }
+
+    public IReadOnlyList<string> Ignored { get; }
+
+    public int MetadataUnreadable { get; }
+
+    public int Scanned { get; }
 
     public bool IsOnDrive(MediaItem item) => _onDrive.Contains(item.File.Path);
 

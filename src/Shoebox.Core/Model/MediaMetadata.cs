@@ -14,4 +14,8 @@ public sealed record MediaMetadata(
 {
     public static MediaMetadata Empty { get; } =
         new(null, null, null, null, null, null, null, false, null, null);
+
+    public static MediaMetadata Unreadable { get; } = Empty with { ReadFailed = true };
+
+    public bool ReadFailed { get; init; }
 }

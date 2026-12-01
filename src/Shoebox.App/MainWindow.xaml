@@ -58,6 +58,7 @@
         <StackPanel DockPanel.Dock="Top" Margin="12,4" DataContext="{Binding Preview}">
             <TextBlock Text="{Binding NotDownloadedText}" Foreground="DarkGoldenrod" TextWrapping="Wrap"
                        Visibility="{Binding HasNotDownloaded, Converter={StaticResource Visible}}" />
+            <TextBlock Text="{Binding ScanText}" Margin="0,2,0,0" TextWrapping="Wrap" />
             <TextBlock Text="{Binding Summary}" Margin="0,2,0,0" />
         </StackPanel>
 

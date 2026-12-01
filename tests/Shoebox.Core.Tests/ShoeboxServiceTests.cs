@@ -248,6 +248,31 @@ public sealed class ShoeboxServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ScanTotals_CountIgnoredAndUnreadable_AndReportBalances()
+    {
+        AddDefaultLibrary();
+        File.WriteAllText(Path.Combine(_source.Path, "IMG_0001.AAE"), "edit sidecar");
+        File.WriteAllText(Path.Combine(_source.Path, "clip.avi"), "old video");
+        File.WriteAllText(Path.Combine(_source.Path, "IMG_0009.HEIC"), "broken");
+        _reader.ByName["IMG_0009.HEIC"] = MediaMetadata.Unreadable;
+
+        var session = await ScanAsync();
+        var summary = await CopyAsync(session);
+        var report = File.ReadAllText(summary.ReportPath!);
+
+        Assert.Equal(6, session.Scanned);
+        Assert.Equal(2, session.Ignored.Count);
+        Assert.Equal(1, session.MetadataUnreadable);
+        Assert.Equal(6, summary.Scanned);
+        Assert.Equal(2, summary.Ignored);
+        Assert.Equal(".aae 1, .avi 1", summary.IgnoredByExtension);
+        Assert.Equal(1, summary.MetadataUnreadable);
+        Assert.Contains(
+            "Check: scanned 6 = copied 4 + already present 0 + not downloaded 0 + over cap 0 + failed 0 + ignored 2: OK",
+            report);
+    }
+
+    [Fact]
     public async Task TargetInsideSource_Rejected()
     {
         AddDefaultLibrary();

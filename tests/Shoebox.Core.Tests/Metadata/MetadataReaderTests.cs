@@ -113,12 +113,20 @@ public class MetadataReaderTests
 
         var result = new MetadataReader().Read(path);
 
-        Assert.Equal(MediaMetadata.Empty, result);
+        Assert.Equal(MediaMetadata.Unreadable, result);
+        Assert.True(result.ReadFailed);
+        Assert.Equal(MediaMetadata.Empty, result with { ReadFailed = false });
     }
 
     [Fact]
-    public void Read_MissingFile_ReturnsEmpty()
+    public void Read_MissingFile_ReturnsUnreadable()
     {
-        Assert.Equal(MediaMetadata.Empty, new MetadataReader().Read(@"C:\does\not\exist.jpg"));
+        Assert.True(new MetadataReader().Read(@"C:\does\not\exist.jpg").ReadFailed);
+    }
+
+    [Fact]
+    public void Empty_IsNotAFailedRead()
+    {
+        Assert.False(MediaMetadata.Empty.ReadFailed);
     }
 }

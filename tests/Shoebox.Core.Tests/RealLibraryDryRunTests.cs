@@ -3,6 +3,7 @@ using Shoebox.Core.Copying;
 using Shoebox.Core.Options;
 using Shoebox.Core.Places;
 using Shoebox.Core.Planning;
+using Shoebox.Core.Reporting;
 using Shoebox.Core.Tests.TestSupport;
 
 namespace Shoebox.Core.Tests;
@@ -35,6 +36,10 @@ public sealed class RealLibraryDryRunTests(ITestOutputHelper output)
 
         output.WriteLine($"Scanned files: {all.Count}");
         output.WriteLine($"Not downloaded: {notDownloaded}");
+        output.WriteLine($"Scanned (all files): {session.Scanned}");
+        output.WriteLine($"Ignored (not a photo or video): {session.Ignored.Count} ({IgnoredFiles.ByExtension(session.Ignored)})");
+        output.WriteLine($"Metadata unreadable: {session.MetadataUnreadable}");
+        output.WriteLine($"Plan not downloaded (incl. re-checked): {plan.Skipped.Count(x => x.Reason == SkipReason.NotDownloaded)}");
         output.WriteLine($"Events: {session.Result.Events.Count}");
         output.WriteLine($"Screenshots: {screenshots.Count}");
         foreach (var (year, list) in session.Result.ScreenshotsByYear.OrderBy(y => y.Key))

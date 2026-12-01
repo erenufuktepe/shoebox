@@ -7,6 +7,7 @@ namespace Shoebox.Core.Tests.Reporting;
 public class RunReportTests
 {
     private static readonly RunSummary Summary = new(
+        Scanned: 180, Ignored: 126, IgnoredByExtension: ".aae 120, .avi 6", MetadataUnreadable: 3,
         Copied: 12, AlreadyPresent: 30, NotDownloaded: 4, OverCap: 7, Failed: 1, CopiedAgain: 2,
         Bytes: 5L * 1024 * 1024, Duration: TimeSpan.FromSeconds(83), CapReached: true,
         Failures: [(@"C:\Source\IMG_0009.HEIC", "The copy did not verify after a retry.")],
@@ -53,6 +54,37 @@ public class RunReportTests
 
         Assert.Contains("Cap reached: no", text);
         Assert.Contains("Failures: none", text);
+    }
+
+    [Fact]
+    public void Format_ShowsScanTotalsAndBalancedCheck()
+    {
+        var text = RunReport.Format(Summary);
+
+        Assert.Contains("Scanned: 180", text);
+        Assert.Contains("Ignored (not a photo or video): 126 (.aae 120, .avi 6)", text);
+        Assert.Contains("Metadata unreadable: 3", text);
+        Assert.Contains(
+            "Check: scanned 180 = copied 12 + already present 30 + not downloaded 4 + over cap 7 + failed 1 + ignored 126: OK",
+            text);
+    }
+
+    [Fact]
+    public void Format_UnbalancedTotals_SayMismatch()
+    {
+        var text = RunReport.Format(Summary with { Scanned = 181 });
+
+        Assert.Contains(
+            "Check: scanned 181 = copied 12 + already present 30 + not downloaded 4 + over cap 7 + failed 1 + ignored 126: MISMATCH",
+            text);
+    }
+
+    [Fact]
+    public void Format_NothingIgnored_HasNoExtensionList()
+    {
+        var text = RunReport.Format(Summary with { Ignored = 0, IgnoredByExtension = "" });
+
+        Assert.Contains("Ignored (not a photo or video): 0" + Environment.NewLine, text);
     }
 
     [Fact]
