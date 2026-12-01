@@ -5,7 +5,7 @@ using Shoebox.Core.Model;
 
 namespace Shoebox.Core.Index;
 
-public sealed class TargetIndex : IDisposable
+public sealed class TargetIndex : IDisposable, ICopyIndex
 {
     private const string FileColumns = "hash, size, rel_path, source_path, source_size, source_write_utc, event_id";
 

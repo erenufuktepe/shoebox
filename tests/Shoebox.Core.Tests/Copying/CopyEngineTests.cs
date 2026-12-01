@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
 using Shoebox.Core.Copying;
 using Shoebox.Core.Index;
 using Shoebox.Core.Options;
@@ -74,6 +75,91 @@ public class CopyEngineTests
         Assert.Equal(Hash(bytes), duplicate.Hash);
         Assert.Single(f.FinalFiles());
         Assert.Empty(f.Partials());
+        f.AssertDuplicatesAreOnDisk(results);
+    }
+
+    [Fact]
+    public async Task IdenticalSources_FirstMoveFails_NoDuplicateWithoutFileOnDisk()
+    {
+        for (var round = 0; round < 20; round++)
+        {
+            using var f = new Fixture();
+            var bytes = Bytes(40 + round, 50_000);
+            var blocked = f.Job(f.AddSource("IMG_1199.HEIC", bytes));
+            var twin = f.Job(f.AddSource("IMG_1199(1).HEIC", bytes));
+            var occupied = f.TargetPath(blocked);
+            Directory.CreateDirectory(Path.GetDirectoryName(occupied)!);
+            File.WriteAllText(occupied, "someone else's file");
+
+            var results = await f.Engine().RunAsync(f.Plan(blocked, twin), f.TargetRoot, new RecordingProgress(), CancellationToken.None);
+
+            Assert.NotEqual(CopyOutcome.Copied, results[0].Outcome);
+            Assert.Equal(CopyOutcome.Copied, results[1].Outcome);
+            Assert.Equal(bytes, File.ReadAllBytes(f.TargetPath(twin)));
+            Assert.Equal("someone else's file", File.ReadAllText(occupied));
+            f.AssertDuplicatesAreOnDisk(results);
+            Assert.Empty(f.Partials());
+        }
+    }
+
+    [Fact]
+    public async Task IndexWriteFails_StopsRun_AndLeavesNoPartial()
+    {
+        using var f = new Fixture();
+        var a = f.Job(f.AddSource("a.jpg", Bytes(50, 1000)));
+        var b = f.Job(f.AddSource("b.jpg", Bytes(51, 1000)));
+        var failing = new FailingIndex(f.Index) { FailAdd = true };
+
+        var results = await f.Engine(parallel: 1, index: failing)
+            .RunAsync(f.Plan(a, b), f.TargetRoot, new RecordingProgress(), CancellationToken.None);
+
+        Assert.All(results, r => Assert.Equal(CopyOutcome.Failed, r.Outcome));
+        Assert.All(results, r => Assert.Contains("disk I/O error", r.Error));
+        Assert.Equal(1, failing.AddCalls);
+        Assert.Empty(f.FinalFiles());
+        Assert.Empty(f.Partials());
+    }
+
+    [Fact]
+    public async Task MoveAndRemoveBothFail_ReportsMoveError_AndLeavesNoPartial()
+    {
+        using var f = new Fixture();
+        var job = f.Job(f.AddSource("IMG_0009.HEIC", Bytes(52, 1000)));
+        var occupied = f.TargetPath(job);
+        Directory.CreateDirectory(Path.GetDirectoryName(occupied)!);
+        File.WriteAllText(occupied, "someone else's file");
+        var failing = new FailingIndex(f.Index) { FailRemove = true };
+
+        var result = Assert.Single(await f.Engine(index: failing)
+            .RunAsync(f.Plan(job), f.TargetRoot, new RecordingProgress(), CancellationToken.None));
+
+        Assert.Equal(CopyOutcome.Failed, result.Outcome);
+        Assert.DoesNotContain("disk I/O error", result.Error);
+        Assert.Equal("someone else's file", File.ReadAllText(occupied));
+        Assert.Empty(f.Partials());
+    }
+
+    [Theory]
+    [InlineData(unchecked((int)0x80070027))]
+    [InlineData(unchecked((int)0x80070015))]
+    [InlineData(unchecked((int)0x80070037))]
+    [InlineData(unchecked((int)0x8007048F))]
+    [InlineData(unchecked((int)0x8007045D))]
+    [InlineData(unchecked((int)0x800701B1))]
+    public async Task DeviceErrors_StopRun(int hresult)
+    {
+        using var f = new Fixture();
+        var a = f.Job(f.AddSource("a.jpg", Bytes(60, 1000)));
+        var b = f.Job(f.AddSource("b.jpg", Bytes(61, 1000)));
+        var engine = f.Engine(parallel: 1, createTarget: p => Path.GetFileName(p).StartsWith("a.jpg", StringComparison.Ordinal)
+            ? throw new IOException("device gone", hresult)
+            : CreateTarget(p));
+
+        var results = await engine.RunAsync(f.Plan(a, b), f.TargetRoot, new RecordingProgress(), CancellationToken.None);
+
+        Assert.All(results, r => Assert.Equal(CopyOutcome.Failed, r.Outcome));
+        Assert.All(results, r => Assert.Equal("device gone", r.Error));
+        Assert.Empty(f.FinalFiles());
     }
 
     [Fact]
@@ -300,8 +386,23 @@ public class CopyEngineTests
         }
 
         public CopyEngine Engine(
-            int parallel = 2, Func<string, Stream>? openSource = null, Func<string, Stream>? createTarget = null) =>
-            new(Index, new ShoeboxOptions(ParallelCopies: parallel), openSource ?? OpenSource, createTarget ?? CreateTarget);
+            int parallel = 2,
+            Func<string, Stream>? openSource = null,
+            Func<string, Stream>? createTarget = null,
+            ICopyIndex? index = null) =>
+            new(index ?? Index, new ShoeboxOptions(ParallelCopies: parallel), openSource ?? OpenSource, createTarget ?? CreateTarget);
+
+        public void AssertDuplicatesAreOnDisk(IEnumerable<CopyResult> results)
+        {
+            foreach (var duplicate in results.Where(r => r.Outcome == CopyOutcome.Duplicate))
+            {
+                var indexed = Index.FindByHash(duplicate.Hash!);
+                Assert.NotNull(indexed);
+                var path = TargetPath(indexed.RelativePath);
+                Assert.True(File.Exists(path));
+                Assert.Equal(duplicate.Hash, Hash(File.ReadAllBytes(path)));
+            }
+        }
 
         public string TargetPath(CopyJob job) => TargetPath(job.TargetRelative);
 
@@ -340,6 +441,33 @@ public class CopyEngineTests
         {
             lock (_gate) _reports.Add(value);
         }
+    }
+
+    private sealed class FailingIndex(TargetIndex inner) : ICopyIndex
+    {
+        private int _addCalls;
+
+        public bool FailAdd { get; init; }
+
+        public bool FailRemove { get; init; }
+
+        public int AddCalls => _addCalls;
+
+        public bool TryAddFile(IndexedFile file)
+        {
+            Interlocked.Increment(ref _addCalls);
+            return FailAdd ? throw DiskIoError() : inner.TryAddFile(file);
+        }
+
+        public IndexedFile? FindByHash(string hash) => inner.FindByHash(hash);
+
+        public void Remove(string relativePath)
+        {
+            if (FailRemove) throw DiskIoError();
+            inner.Remove(relativePath);
+        }
+
+        private static SqliteException DiskIoError() => new("SQLite Error 10: 'disk I/O error'.", 10);
     }
 
     private sealed class HookedReadStream(Stream inner, Action afterFirstRead) : Stream

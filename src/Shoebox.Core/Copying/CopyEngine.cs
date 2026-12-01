@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
 using Shoebox.Core.Index;
 using Shoebox.Core.Options;
 using Shoebox.Core.Planning;
@@ -24,12 +25,16 @@ public sealed class CopyEngine
         unchecked((int)0x80070027), // ERROR_HANDLE_DISK_FULL
         unchecked((int)0x80070015), // ERROR_NOT_READY
         unchecked((int)0x80070037), // ERROR_DEV_NOT_EXIST
+        unchecked((int)0x8007048F), // ERROR_DEVICE_NOT_CONNECTED
+        unchecked((int)0x8007045D), // ERROR_IO_DEVICE
+        unchecked((int)0x800701B1), // ERROR_NO_SUCH_DEVICE
     ];
 
-    private readonly TargetIndex _index;
+    private readonly ICopyIndex _index;
     private readonly ShoeboxOptions _options;
     private readonly Func<string, Stream> _openSource;
     private readonly Func<string, Stream> _createTarget;
+    private readonly object _commitGate = new();
 
     public CopyEngine(TargetIndex index, ShoeboxOptions o)
         : this(index, o, OpenSourceFile, CreatePartialFile)
@@ -37,7 +42,7 @@ public sealed class CopyEngine
     }
 
     internal CopyEngine(
-        TargetIndex index, ShoeboxOptions o, Func<string, Stream> openSource, Func<string, Stream> createTarget)
+        ICopyIndex index, ShoeboxOptions o, Func<string, Stream> openSource, Func<string, Stream> createTarget)
     {
         _index = index;
         _options = o;
@@ -136,12 +141,27 @@ public sealed class CopyEngine
 
     private CopyResult Commit(CopyJob job, VerifiedCopy copy, string partial, string final)
     {
+        // One commit at a time: a job only sees another job's index row once that job's file is in place.
+        lock (_commitGate)
+        {
+            try
+            {
+                return Place(job, copy, partial, final);
+            }
+            finally
+            {
+                TryDeletePartial(partial);
+            }
+        }
+    }
+
+    private CopyResult Place(CopyJob job, VerifiedCopy copy, string partial, string final)
+    {
         var entry = new IndexedFile(
             copy.Hash, copy.Source.Size, job.TargetRelative, job.SourcePath,
             copy.Source.Size, copy.Source.WriteUtc, job.EventId);
         if (!_index.TryAddFile(entry))
         {
-            TryDeletePartial(partial);
             return _index.FindByHash(copy.Hash) is not null
                 ? new CopyResult(job, CopyOutcome.Duplicate, copy.Hash, null)
                 : Failed(job, $"The index already has a different file at {job.TargetRelative}.");
@@ -155,11 +175,22 @@ public sealed class CopyEngine
         }
         catch
         {
-            _index.Remove(job.TargetRelative);
-            TryDeletePartial(partial);
+            ForgetRow(job.TargetRelative);
             throw;
         }
         return new CopyResult(job, CopyOutcome.Copied, copy.Hash, null);
+    }
+
+    private void ForgetRow(string relativePath)
+    {
+        try
+        {
+            _index.Remove(relativePath);
+        }
+        catch (Exception e) when (e is SqliteException or IOException)
+        {
+            // The move failure is what gets reported; Reconcile drops this row on the next run.
+        }
     }
 
     private async Task<(string Hash, long Length)> HashAsync(Stream input, Stream? output, CancellationToken ct)
@@ -193,6 +224,7 @@ public sealed class CopyEngine
     {
         DirectoryNotFoundException => !Directory.Exists(targetRoot),
         IOException io => FatalHResults.Contains(io.HResult),
+        SqliteException => true,
         _ => false,
     };
 
