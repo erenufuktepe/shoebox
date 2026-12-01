@@ -51,7 +51,7 @@ public sealed class TargetIndex : IDisposable, ICopyIndex
         lock (_gate)
         {
             using var cmd = Command(
-                $"SELECT {FileColumns} FROM files WHERE source_path = $p AND source_size = $s AND source_write_utc = $w");
+                $"SELECT {FileColumns} FROM files WHERE source_path = $p COLLATE NOCASE AND source_size = $s AND source_write_utc = $w");
             cmd.Parameters.AddWithValue("$p", sourcePath);
             cmd.Parameters.AddWithValue("$s", size);
             cmd.Parameters.AddWithValue("$w", writeUtc.ToUniversalTime().Ticks);
@@ -150,7 +150,7 @@ public sealed class TargetIndex : IDisposable, ICopyIndex
         {
             using var cmd = Command("SELECT source_path, folder FROM assignments");
             using var reader = cmd.ExecuteReader();
-            var map = new Dictionary<string, string>();
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             while (reader.Read())
                 map[reader.GetString(0)] = reader.GetString(1);
             return map;
@@ -288,13 +288,15 @@ public sealed class TargetIndex : IDisposable, ICopyIndex
         using var cmd = Command("""
             PRAGMA journal_mode = WAL;
             CREATE TABLE IF NOT EXISTS files (
-                hash TEXT UNIQUE, size INTEGER, rel_path TEXT PRIMARY KEY, source_path TEXT,
+                hash TEXT UNIQUE, size INTEGER, rel_path TEXT PRIMARY KEY, source_path TEXT COLLATE NOCASE,
                 source_size INTEGER, source_write_utc INTEGER, copied_at TEXT, event_id TEXT);
-            CREATE INDEX IF NOT EXISTS files_source ON files (source_path, source_size, source_write_utc);
+            DROP INDEX IF EXISTS files_source;
+            CREATE INDEX IF NOT EXISTS files_source_nocase
+                ON files (source_path COLLATE NOCASE, source_size, source_write_utc);
             CREATE INDEX IF NOT EXISTS files_size ON files (size);
             CREATE TABLE IF NOT EXISTS events (
                 id TEXT PRIMARY KEY, folder TEXT, start TEXT, end TEXT, lat REAL, lon REAL);
-            CREATE TABLE IF NOT EXISTS assignments (source_path TEXT PRIMARY KEY, folder TEXT);
+            CREATE TABLE IF NOT EXISTS assignments (source_path TEXT COLLATE NOCASE PRIMARY KEY, folder TEXT);
             CREATE TABLE IF NOT EXISTS dropped (
                 hash TEXT, size INTEGER, rel_path TEXT PRIMARY KEY, source_path TEXT,
                 source_size INTEGER, source_write_utc INTEGER, event_id TEXT, dropped_at TEXT);

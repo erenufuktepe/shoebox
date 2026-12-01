@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Shoebox.Core.Model;
 
@@ -12,7 +13,7 @@ public sealed partial class DateResolver(TimeProvider clock, TimeZoneInfo pcZone
 {
     private static readonly DateTime Earliest = new(2000, 1, 1);
 
-    [GeneratedRegex(@"(20\d{2})(\d{2})(\d{2})[_-]?(\d{2})(\d{2})(\d{2})")]
+    [GeneratedRegex(@"(20[0-9]{2})([0-9]{2})([0-9]{2})[_-]?([0-9]{2})([0-9]{2})([0-9]{2})")]
     private static partial Regex FileNamePattern();
 
     public ResolvedDate Resolve(SourceFile f, MediaMetadata m)
@@ -88,7 +89,7 @@ public sealed partial class DateResolver(TimeProvider clock, TimeZoneInfo pcZone
         }
     }
 
-    private static int Part(GroupCollection g, int i) => int.Parse(g[i].Value);
+    private static int Part(GroupCollection g, int i) => int.Parse(g[i].Value, CultureInfo.InvariantCulture);
 
     private bool IsPlausible(DateTime local)
     {

@@ -136,4 +136,12 @@ public class DateResolverTests
         Assert.Equal(video, noLocation[0]);
         Assert.Equal(video, noNeighbour[0]);
     }
+
+    [Fact]
+    public void FileName_NonAsciiDigits_AreNotADate()
+    {
+        var r = Resolver.Resolve(File("2024٠١٠١_120000.jpg"), Meta());
+
+        Assert.Equal(DateSource.FileCreated, r.Source);
+    }
 }

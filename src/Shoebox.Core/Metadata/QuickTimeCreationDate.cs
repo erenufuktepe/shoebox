@@ -8,6 +8,7 @@ namespace Shoebox.Core.Metadata;
 internal static partial class QuickTimeCreationDate
 {
     private const long MaxMoovBytes = 64L * 1024 * 1024;
+    private static readonly TimeSpan MaxOffset = TimeSpan.FromHours(14);
 
     public static DateTimeOffset? Read(Stream stream)
     {
@@ -77,16 +78,16 @@ internal static partial class QuickTimeCreationDate
 
             var hours = int.Parse(match.Groups[3].Value.AsSpan(1), CultureInfo.InvariantCulture);
             var minutes = int.Parse(match.Groups[4].Value, CultureInfo.InvariantCulture);
-            if (hours > 14 || minutes > 59)
+            var span = new TimeSpan(hours, minutes, 0);
+            if (minutes > 59 || span > MaxOffset)
                 continue;
 
-            var span = new TimeSpan(hours, minutes, 0);
             return new DateTimeOffset(local, match.Groups[3].Value[0] == '-' ? -span : span);
         }
 
         return null;
     }
 
-    [GeneratedRegex(@"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(([+-]\d{2}):?(\d{2}))")]
+    [GeneratedRegex(@"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(([+-][0-9]{2}):?([0-9]{2}))")]
     private static partial Regex StampPattern();
 }

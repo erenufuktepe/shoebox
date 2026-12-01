@@ -63,7 +63,11 @@ public sealed partial class MetadataReader : IMetadataReader
         var match = OffsetPattern().Match(text.Trim());
         if (!match.Success)
             return null;
-        var span = new TimeSpan(int.Parse(match.Groups[2].Value), int.Parse(match.Groups[3].Value), 0);
+        var span = new TimeSpan(
+            int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture),
+            int.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture), 0);
+        if (span > TimeSpan.FromHours(14))
+            return null;
         return match.Groups[1].Value == "-" ? -span : span;
     }
 
@@ -135,9 +139,9 @@ public sealed partial class MetadataReader : IMetadataReader
         return (int)value;
     }
 
-    [GeneratedRegex(@"^([+-])(\d{2}):(\d{2})$")]
+    [GeneratedRegex(@"^([+-])([0-9]{2}):([0-5][0-9])$")]
     private static partial Regex OffsetPattern();
 
-    [GeneratedRegex(@"^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)")]
+    [GeneratedRegex(@"^([+-][0-9]+(?:\.[0-9]+)?)([+-][0-9]+(?:\.[0-9]+)?)")]
     private static partial Regex Iso6709Pattern();
 }

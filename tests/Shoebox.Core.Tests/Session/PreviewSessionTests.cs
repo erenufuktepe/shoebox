@@ -138,26 +138,45 @@ public class PreviewSessionTests
     }
 
     [Fact]
-    public void ExistingEvent_RenameRejected()
+    public void EventWithItemsOnDrive_RenameRejected()
     {
         var e = Event("Istanbul, Türkiye", true, Items.Photo("IMG_0001.JPG", T));
-        var session = Session([e]);
+        var session = Session([e], null, P("IMG_0001.JPG"));
 
         Assert.Throws<InvalidOperationException>(() => session.RenamePlace(e.Id, "Paris, France"));
         Assert.Equal("2026/2026-07 Istanbul, Türkiye", e.Folder);
     }
 
     [Fact]
-    public void ExistingEvent_ItemsCannotLeave()
+    public void EventWithItemsOnDrive_ItemsCannotLeave()
     {
-        var existing = Event("Istanbul, Türkiye", true, Items.Photo("IMG_0001.JPG", T));
+        var existing = Event("Istanbul, Türkiye", true,
+            Items.Photo("IMG_0001.JPG", T), Items.Photo("IMG_0004.JPG", T.AddHours(1)));
         var other = Event(null, false, Items.Photo("IMG_0002.JPG", T.AddDays(3)));
-        var session = Session([existing, other]);
+        var session = Session([existing, other], null, P("IMG_0001.JPG"));
 
+        Assert.Throws<InvalidOperationException>(() => session.MoveItems([P("IMG_0004.JPG")], other.Id));
+        Assert.Throws<InvalidOperationException>(() => session.AssignPlace([P("IMG_0004.JPG")], "Paris, France"));
+        Assert.Throws<InvalidOperationException>(() => session.MoveToScreenshots([P("IMG_0004.JPG")]));
         Assert.Throws<InvalidOperationException>(() => session.MoveItems([P("IMG_0001.JPG")], other.Id));
-        Assert.Throws<InvalidOperationException>(() => session.AssignPlace([P("IMG_0001.JPG")], "Paris, France"));
-        Assert.Throws<InvalidOperationException>(() => session.MoveToScreenshots([P("IMG_0001.JPG")]));
-        Assert.Single(existing.Items);
+        Assert.Equal(2, existing.Items.Count);
+        Assert.True(session.HasItemsOnDrive(existing));
+    }
+
+    [Fact]
+    public void EventKnownToIndexButNothingOnDrive_CanBeRenamedAndEdited()
+    {
+        var overCap = Event("Istanbul, Türkiye", true,
+            Items.Photo("IMG_0001.JPG", T), Items.Photo("IMG_0004.JPG", T.AddHours(1)));
+        var other = Event(null, false, Items.Photo("IMG_0002.JPG", T.AddDays(3)));
+        var session = Session([overCap, other]);
+
+        session.RenamePlace(overCap.Id, "Cappadocia, Türkiye");
+        session.MoveItems([P("IMG_0004.JPG")], other.Id);
+
+        Assert.False(session.HasItemsOnDrive(overCap));
+        Assert.Equal("2026/2026-07 Cappadocia, Türkiye", overCap.Folder);
+        Assert.Single(overCap.Items);
     }
 
     [Fact]
@@ -166,7 +185,7 @@ public class PreviewSessionTests
         var existing = Event("Istanbul, Türkiye", true, Items.Photo("IMG_0001.JPG", T));
         var loose = Event(null, false, Items.Photo("IMG_0002.JPG", T.AddDays(3)));
         var copied = Items.Screenshot("IMG_0003.PNG", T.AddDays(4));
-        var session = Session([existing, loose], new() { [2026] = [copied] }, P("IMG_0003.PNG"));
+        var session = Session([existing, loose], new() { [2026] = [copied] }, P("IMG_0003.PNG"), P("IMG_0001.JPG"));
 
         Assert.Throws<InvalidOperationException>(() => session.MoveOutOfScreenshots([P("IMG_0003.PNG")], existing.Id));
 

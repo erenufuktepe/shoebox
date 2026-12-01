@@ -89,4 +89,24 @@ public class QuickTimeCreationDateTests
 
         Assert.Null(Parse(Ftyp(), bad));
     }
+
+    [Theory]
+    [InlineData("2024-03-08T17:27:53+1430")]
+    [InlineData("2024-03-08T17:27:53-14:01")]
+    public void Offset_Beyond14Hours_IsIgnored(string stamp)
+    {
+        Assert.Null(QuickTimeCreationDate.Parse(stamp));
+    }
+
+    [Fact]
+    public void Offset_Exactly14Hours_IsKept()
+    {
+        Assert.Equal(TimeSpan.FromHours(14), QuickTimeCreationDate.Parse("2024-03-08T17:27:53+1400")?.Offset);
+    }
+
+    [Fact]
+    public void NonAsciiDigits_AreIgnored()
+    {
+        Assert.Null(QuickTimeCreationDate.Parse("2024-03-08T17:27:53+\u0660\u0666\u0660\u0660"));
+    }
 }

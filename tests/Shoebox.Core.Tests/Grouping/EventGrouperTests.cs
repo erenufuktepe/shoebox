@@ -384,4 +384,41 @@ public class EventGrouperTests
                 .OrderBy(kv => kv.Key)
                 .Select(kv => $"{kv.Key} :: " + string.Join(",", kv.Value.Select(i => Path.GetFileName(i.File.Path)))))
             .ToList();
+
+    [Fact]
+    public void EveryItem_LandsExactlyOnce()
+    {
+        var existing = new ExistingEvent(
+            Guid.NewGuid(), "2025/2025-03 Ankara, Türkiye", At(2025, 3, 1, 10), At(2025, 3, 1, 14), Ankara);
+        var items = new List<MediaItem>
+        {
+            Items.Photo("IMG_0001.HEIC", At(2025, 3, 1, 11), Ankara, AnkaraPlace),
+            Items.Video("IMG_0001.MOV", At(2025, 3, 1, 11).AddSeconds(2)),
+            Items.Photo("IMG_E0001.HEIC", At(2025, 3, 1, 11)),
+            Items.Photo("IMG_0001.JPG", At(2015, 6, 1, 9), Istanbul, IstanbulPlace),
+            Items.Photo("IMG_0002.HEIC", At(2026, 6, 10, 12), Istanbul, IstanbulPlace),
+            Items.Video("IMG_0002.MOV", At(2026, 6, 10, 12).AddSeconds(1)),
+            Items.Photo("IMG_0003.HEIC", At(2026, 6, 10, 13)),
+            Items.Photo("IMG_0004.HEIC", At(2026, 6, 20, 9), Columbia, ColumbiaPlace),
+            Items.Screenshot("IMG_0005.PNG", At(2026, 6, 10, 12, 30)),
+            Items.Screenshot("IMG_0006.PNG", At(2024, 1, 1, 8)),
+            Items.Video("IMG_0006.MOV", At(2024, 1, 1, 8).AddSeconds(1)),
+            Items.Photo("IMG_0007.HEIC", At(2026, 7, 1, 8), Istanbul, IstanbulPlace),
+            Items.Photo("IMG_0008.HEIC", At(2026, 7, 2, 8)),
+        };
+        var assigned = new Dictionary<string, string>
+        {
+            [items[11].File.Path] = "2025/2025-03 Ankara, Türkiye",
+            [items[12].File.Path] = "Screenshots/2026",
+            [Path.Combine(Items.DefaultDirectory, "gone.HEIC")] = "2020/2020-01 Unknown",
+        };
+
+        var result = Grouper.Group(items, [existing], assigned);
+
+        var placed = result.Events.SelectMany(e => e.Items)
+            .Concat(result.ScreenshotsByYear.Values.SelectMany(l => l))
+            .Select(i => i.File.Path)
+            .ToList();
+        Assert.Equal(items.Select(i => i.File.Path).Order(StringComparer.Ordinal), placed.Order(StringComparer.Ordinal));
+    }
 }

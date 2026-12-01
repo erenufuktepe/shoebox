@@ -134,6 +134,31 @@ public class TargetIndexTests
     }
 
     [Fact]
+    public void TryGetBySource_IgnoresPathCase()
+    {
+        using var dir = new TempDir();
+        using var index = TargetIndex.Open(dir.Path);
+        index.TryAddFile(new IndexedFile("h1", 10, "a/a.jpg", @"C:\Pictures\IMG_0001.HEIC", 10, Written, null));
+
+        Assert.True(index.TryGetBySource(@"c:\pictures\img_0001.heic", 10, Written, out var hit));
+        Assert.Equal("h1", hit.Hash);
+    }
+
+    [Fact]
+    public void Assignments_IgnorePathCase()
+    {
+        using var dir = new TempDir();
+        using var index = TargetIndex.Open(dir.Path);
+        index.SaveAssignments([(@"C:\Pictures\IMG_0001.HEIC", "F1")]);
+        index.SaveAssignments([(@"c:\pictures\img_0001.heic", "F2")]);
+
+        var map = index.AssignedFolders();
+
+        Assert.Equal("F2", Assert.Single(map).Value);
+        Assert.Equal("F2", map[@"C:\PICTURES\IMG_0001.HEIC"]);
+    }
+
+    [Fact]
     public void Events_RoundTrip()
     {
         using var dir = new TempDir();

@@ -57,10 +57,12 @@ public sealed class PreviewSession
 
     public bool IsOnDrive(MediaItem item) => _onDrive.Contains(item.File.Path);
 
+    public bool HasItemsOnDrive(PhotoEvent e) => e.Items.Any(IsOnDrive);
+
     public void RenamePlace(Guid eventId, string placeLabel)
     {
         var e = FindEvent(eventId);
-        if (e.IsExisting)
+        if (HasItemsOnDrive(e))
             throw new InvalidOperationException($"{e.Folder} is already on the drive, so its name cannot change.");
         e.PlaceLabel = placeLabel;
         e.Folder = FolderNamer.EventFolder(e.Start, placeLabel);
@@ -116,7 +118,7 @@ public sealed class PreviewSession
                 throw new InvalidOperationException($"{item.File.Path} is already on the drive, so it cannot move.");
         }
 
-        var locked = _events.FirstOrDefault(e => e.IsExisting && e != destination && e.Items.Any(selected.Contains));
+        var locked = _events.FirstOrDefault(e => e != destination && HasItemsOnDrive(e) && e.Items.Any(selected.Contains));
         if (locked is not null)
             throw new InvalidOperationException($"{locked.Folder} is already on the drive, so its items cannot move out.");
 

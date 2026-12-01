@@ -162,6 +162,28 @@ public sealed class ShoeboxServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task OverCapEvent_CanBeRenamedBetweenRuns_AndLandsInRenamedFolder()
+    {
+        AddPhoto("IMG_0001.JPG", July4);
+        AddPhoto("IMG_0002.JPG", July4.AddDays(2));
+        var capped = ShoeboxOptions.Default with { CapBytes = 20 };
+        var run1 = await RunAsync(capped);
+
+        var second = await ScanAsync(capped);
+        var overCap = second.Result.Events.Single(e => e.Items.Any(i => i.File.Path.EndsWith("IMG_0002.JPG")));
+        Assert.True(overCap.IsExisting);
+        Assert.False(second.HasItemsOnDrive(overCap));
+        second.RenamePlace(overCap.Id, "Cappadocia, Türkiye");
+        var run2 = await CopyAsync(second);
+
+        Assert.Equal(1, run1.OverCap);
+        Assert.Equal(1, run2.Copied);
+        Assert.True(File.Exists(TargetFile("2026/2026-07 Cappadocia, Türkiye/IMG_0002.JPG")));
+        Assert.True(File.Exists(TargetFile($"{IstanbulFolder}/IMG_0001.JPG")));
+        Assert.False(File.Exists(TargetFile($"{IstanbulFolder}/IMG_0002.JPG")));
+    }
+
+    [Fact]
     public async Task DeletedTargetFile_IsRecopied()
     {
         AddDefaultLibrary();

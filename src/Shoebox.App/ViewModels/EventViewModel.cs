@@ -48,7 +48,7 @@ public sealed class EventViewModel
     public string Key => IsScreenshots ? $"screenshots:{Year}" : Id!.Value.ToString();
 
     public static EventViewModel ForEvent(PhotoEvent e, PreviewSession session, ThumbnailCache thumbnails) =>
-        new(e.Folder, e.Start.Year, e.Id, false, e.IsExisting, e.PlaceLabel, e.Items, session, thumbnails);
+        new(e.Folder, e.Start.Year, e.Id, false, session.HasItemsOnDrive(e), e.PlaceLabel, e.Items, session, thumbnails);
 
     public static EventViewModel ForScreenshots(
         int year, IReadOnlyList<MediaItem> items, PreviewSession session, ThumbnailCache thumbnails) =>
