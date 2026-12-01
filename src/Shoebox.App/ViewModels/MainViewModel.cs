@@ -4,6 +4,7 @@ using Shoebox.App.Services;
 using Shoebox.App.Thumbnails;
 using Shoebox.Core;
 using Shoebox.Core.Copying;
+using Shoebox.Core.Index;
 using Shoebox.Core.Planning;
 using Shoebox.Core.Reporting;
 using Shoebox.Core.Settings;
@@ -111,8 +112,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var service = await _service;
         var target = Target!;
-        var bad = await service.VerifyDriveAsync(target, new Progress<CopyProgress>(Progress.Report), ct);
-        _dialogs.ShowReport("Verify drive", VerifyText(bad.Select(f => f.RelativePath).ToList()), null);
+        var result = await service.VerifyDriveAsync(target, new Progress<CopyProgress>(Progress.Report), ct);
+        _dialogs.ShowReport("Verify drive", VerifyText(result), null);
     });
 
     private bool CanVerifyDrive() => IsIdle() && !string.IsNullOrWhiteSpace(Target);
@@ -153,12 +154,15 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    private static string VerifyText(IReadOnlyList<string> bad)
+    private static string VerifyText(VerifyResult result)
     {
+        var checkedLine = $"Checked {Format.Count(result.Checked)} files ({Format.Bytes(result.Bytes)})." + Environment.NewLine;
+        var bad = result.Bad.Select(f => f.RelativePath).ToList();
         if (bad.Count == 0)
-            return "Every file Shoebox copied to this drive still matches its checksum.";
+            return checkedLine + "Every file Shoebox copied to this drive still matches its checksum.";
 
-        return $"{Format.Count(bad.Count)} file(s) on the drive no longer match what Shoebox copied." + Environment.NewLine +
+        return checkedLine +
+            $"{Format.Count(bad.Count)} file(s) on the drive no longer match what Shoebox copied." + Environment.NewLine +
             "They are left on the drive (Shoebox never deletes on the drive) and will be copied again " +
             "as \"name (2)\" on the next run. You can delete the bad ones by hand." + Environment.NewLine +
             Environment.NewLine + string.Join(Environment.NewLine, bad);

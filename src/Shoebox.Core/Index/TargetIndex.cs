@@ -7,6 +7,8 @@ namespace Shoebox.Core.Index;
 
 public sealed class TargetIndex : IDisposable, ICopyIndex
 {
+    private const string IndexFolder = ".shoebox";
+    private const string DatabaseName = "index.db";
     private const string FileColumns = "hash, size, rel_path, source_path, source_size, source_write_utc, event_id";
 
     private readonly SqliteConnection _connection;
@@ -16,11 +18,26 @@ public sealed class TargetIndex : IDisposable, ICopyIndex
 
     public static TargetIndex Open(string targetRoot)
     {
-        var dir = Path.Combine(targetRoot, ".shoebox");
-        Directory.CreateDirectory(dir);
+        Directory.CreateDirectory(Path.Combine(targetRoot, IndexFolder));
+        return Connect(DatabasePath(targetRoot), SqliteOpenMode.ReadWriteCreate);
+    }
+
+    public static TargetIndex OpenExisting(string targetRoot)
+    {
+        var path = DatabasePath(targetRoot);
+        if (!File.Exists(path))
+            throw new InvalidOperationException("This folder has no Shoebox backup to verify.");
+        return Connect(path, SqliteOpenMode.ReadWrite);
+    }
+
+    private static string DatabasePath(string targetRoot) => Path.Combine(targetRoot, IndexFolder, DatabaseName);
+
+    private static TargetIndex Connect(string path, SqliteOpenMode mode)
+    {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
-            DataSource = Path.Combine(dir, "index.db"),
+            DataSource = path,
+            Mode = mode,
             Pooling = false,
         }.ToString());
         connection.Open();

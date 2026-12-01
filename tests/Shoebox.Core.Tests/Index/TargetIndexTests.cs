@@ -34,6 +34,29 @@ public class TargetIndexTests
     }
 
     [Fact]
+    public void OpenExisting_NoIndex_ThrowsAndCreatesNothing()
+    {
+        using var dir = new TempDir();
+
+        var e = Assert.Throws<InvalidOperationException>(() => TargetIndex.OpenExisting(dir.Path));
+
+        Assert.Equal("This folder has no Shoebox backup to verify.", e.Message);
+        Assert.Empty(Directory.GetFileSystemEntries(dir.Path));
+    }
+
+    [Fact]
+    public void OpenExisting_ReadsRowsWrittenByOpen()
+    {
+        using var dir = new TempDir();
+        using (var created = TargetIndex.Open(dir.Path))
+            created.TryAddFile(File("h1", "a/a.jpg"));
+
+        using var index = TargetIndex.OpenExisting(dir.Path);
+
+        Assert.Equal("a/a.jpg", Assert.Single(index.Files()).RelativePath);
+    }
+
+    [Fact]
     public void Files_ListsEveryRow()
     {
         using var dir = new TempDir();

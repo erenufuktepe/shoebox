@@ -66,12 +66,12 @@ public sealed class ShoeboxService
             return summary with { ReportPath = reportPath };
         }, ct);
 
-    public Task<IReadOnlyList<IndexedFile>> VerifyDriveAsync(
+    public Task<VerifyResult> VerifyDriveAsync(
         string target, IProgress<CopyProgress> p, CancellationToken ct) =>
         Task.Run(() =>
         {
             FolderRules.RequireFolder(target, "target");
-            using var index = TargetIndex.Open(target);
+            using var index = TargetIndex.OpenExisting(target);
             return Verify(index, target, p, ct);
         }, ct);
 
@@ -119,7 +119,7 @@ public sealed class ShoeboxService
             Failures: failures);
     }
 
-    private IReadOnlyList<IndexedFile> Verify(
+    private VerifyResult Verify(
         TargetIndex index, string target, IProgress<CopyProgress> p, CancellationToken ct)
     {
         var files = index.Files();
@@ -141,7 +141,7 @@ public sealed class ShoeboxService
             var seconds = _clock.GetElapsedTime(started).TotalSeconds;
             p.Report(new CopyProgress(i + 1, files.Count, bytesDone, totalBytes, seconds > 0 ? bytesDone / seconds : 0));
         }
-        return bad;
+        return new VerifyResult(files.Count, totalBytes, bad);
     }
 
     private bool Matches(string path, string hash, CancellationToken ct)

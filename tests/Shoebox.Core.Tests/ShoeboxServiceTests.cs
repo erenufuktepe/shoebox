@@ -210,18 +210,42 @@ public sealed class ShoeboxServiceTests : IDisposable
     {
         AddDefaultLibrary();
         await RunAsync();
-        Assert.Empty(await _service.VerifyDriveAsync(_target.Path, new Ignore<CopyProgress>(), CancellationToken.None));
+        Assert.Empty((await _service.VerifyDriveAsync(_target.Path, new Ignore<CopyProgress>(), CancellationToken.None)).Bad);
         var corrupted = TargetFile($"{IstanbulFolder}/IMG_0001.JPG");
         var bytes = File.ReadAllBytes(corrupted);
         bytes[0] ^= 0xFF;
         File.WriteAllBytes(corrupted, bytes);
 
-        var bad = await _service.VerifyDriveAsync(_target.Path, new Ignore<CopyProgress>(), CancellationToken.None);
+        var verified = await _service.VerifyDriveAsync(_target.Path, new Ignore<CopyProgress>(), CancellationToken.None);
         var summary = await RunAsync();
 
-        Assert.Equal($"{IstanbulFolder}/IMG_0001.JPG", Assert.Single(bad).RelativePath);
+        Assert.Equal($"{IstanbulFolder}/IMG_0001.JPG", Assert.Single(verified.Bad).RelativePath);
         Assert.Equal(1, summary.Copied);
         Assert.Equal("photo IMG_0001.JPG", File.ReadAllText(TargetFile($"{IstanbulFolder}/IMG_0001 (2).JPG")));
+    }
+
+    [Fact]
+    public async Task VerifyDrive_ReportsCheckedFilesAndBytes()
+    {
+        AddDefaultLibrary();
+        await RunAsync();
+        var expectedBytes = Directory.GetFiles(_source.Path).Sum(p => new FileInfo(p).Length);
+
+        var verified = await _service.VerifyDriveAsync(_target.Path, new Ignore<CopyProgress>(), CancellationToken.None);
+
+        Assert.Equal(3, verified.Checked);
+        Assert.Equal(expectedBytes, verified.Bytes);
+        Assert.Empty(verified.Bad);
+    }
+
+    [Fact]
+    public async Task VerifyDrive_FolderWithoutIndex_RefusesAndCreatesNothing()
+    {
+        var e = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _service.VerifyDriveAsync(_target.Path, new Ignore<CopyProgress>(), CancellationToken.None));
+
+        Assert.Equal("This folder has no Shoebox backup to verify.", e.Message);
+        Assert.Empty(Directory.GetFileSystemEntries(_target.Path));
     }
 
     [Fact]
