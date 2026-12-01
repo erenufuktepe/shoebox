@@ -40,8 +40,9 @@ public class CopyPlannerTests
         IFileHasher hasher,
         GroupingResult grouping,
         long cap = long.MaxValue,
-        IReadOnlyList<string>? notDownloaded = null) =>
-        new CopyPlanner(index, hasher, ShoeboxOptions.Default with { CapBytes = cap })
+        IReadOnlyList<string>? notDownloaded = null,
+        Func<string, FileAttributes>? attributes = null) =>
+        new CopyPlanner(index, hasher, ShoeboxOptions.Default with { CapBytes = cap }, attributes ?? (_ => FileAttributes.Normal))
             .Plan(grouping, notDownloaded ?? [], target.Path, CancellationToken.None);
 
     private static IndexedFile Indexed(string hash, long size, string sourcePath, DateTime writeUtc, string rel = "old/a.jpg") =>
@@ -77,6 +78,41 @@ public class CopyPlannerTests
         Assert.Empty(plan.Jobs);
         Assert.Single(hasher.Calls);
         Assert.Equal([(item.File.Path, SkipReason.AlreadyPresent)], plan.Skipped);
+    }
+
+    [Fact]
+    public void SourceVanishedBeforeHash_IsPlanned()
+    {
+        using var target = new TempDir();
+        using var index = TargetIndex.Open(target.Path);
+        var gone = Items.Photo("IMG_1.HEIC", T);
+        var locked = Items.Photo("IMG_2.HEIC", T.AddMinutes(1));
+        index.TryAddFile(Indexed("other", gone.File.Size, @"C:\Elsewhere\a.heic", T));
+        var hasher = new FakeHasher(p => p == gone.File.Path
+            ? throw new FileNotFoundException("gone", p)
+            : throw new UnauthorizedAccessException("locked"));
+
+        var plan = Plan(target, index, hasher, Grouping(Event(T, gone, locked)));
+
+        Assert.Equal([gone.File.Path, locked.File.Path], plan.Jobs.Select(j => j.SourcePath));
+        Assert.Empty(plan.Skipped);
+    }
+
+    [Fact]
+    public void SourceBackInTheCloud_SkippedAsNotDownloaded_WithoutHashing()
+    {
+        using var target = new TempDir();
+        using var index = TargetIndex.Open(target.Path);
+        var item = Items.Photo("IMG_1.HEIC", T);
+        index.TryAddFile(Indexed("other", item.File.Size, @"C:\Elsewhere\a.heic", T));
+        var hasher = new FakeHasher(_ => "x");
+
+        var plan = Plan(target, index, hasher, Grouping(Event(T, item)),
+            attributes: _ => FileAttributes.Archive | (FileAttributes)0x400000);
+
+        Assert.Empty(plan.Jobs);
+        Assert.Empty(hasher.Calls);
+        Assert.Equal([(item.File.Path, SkipReason.NotDownloaded)], plan.Skipped);
     }
 
     [Fact]

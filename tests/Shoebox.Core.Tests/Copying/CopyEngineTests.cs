@@ -259,6 +259,29 @@ public class CopyEngineTests
     }
 
     [Fact]
+    public async Task SourceBackInTheCloud_Fails_AndRunContinues()
+    {
+        using var f = new Fixture();
+        var cloud = f.Job(f.AddSource("IMG_0011.HEIC", Bytes(71, 1000)));
+        var kept = f.Job(f.AddSource("IMG_0012.HEIC", Bytes(72, 1000)));
+        File.SetAttributes(cloud.SourcePath, FileAttributes.Offline);
+        var opened = new List<string>();
+        var engine = f.Engine(parallel: 1, openSource: p =>
+        {
+            opened.Add(p);
+            return OpenSource(p);
+        });
+
+        var results = await engine.RunAsync(f.Plan(cloud, kept), f.TargetRoot, new RecordingProgress(), CancellationToken.None);
+
+        Assert.Equal(CopyOutcome.Failed, results[0].Outcome);
+        Assert.Equal("File is no longer downloaded on this PC", results[0].Error);
+        Assert.Equal(CopyOutcome.Copied, results[1].Outcome);
+        Assert.Equal([kept.SourcePath], opened);
+        Assert.Empty(f.Partials());
+    }
+
+    [Fact]
     public async Task MoveFails_RemovesIndexRow_AndKeepsExistingFile()
     {
         using var f = new Fixture();

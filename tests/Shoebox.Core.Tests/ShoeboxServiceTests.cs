@@ -228,6 +228,26 @@ public sealed class ShoeboxServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SourceVanishesAfterScan_PlannedThenFailed_RunContinues()
+    {
+        AddDefaultLibrary();
+        await RunAsync();
+        AddPhoto("IMG_0004.JPG", July4.AddHours(3));
+        AddPhoto("IMG_0005.JPG", July4.AddHours(4));
+        var session = await ScanAsync();
+        File.Delete(Path.Combine(_source.Path, "IMG_0004.JPG"));
+
+        var (plan, _) = await _service.PlanAsync(session, CancellationToken.None);
+        var summary = await _service.CopyAsync(plan, session, new Ignore<CopyProgress>(), CancellationToken.None);
+
+        Assert.Equal(2, plan.Jobs.Count);
+        Assert.Equal(1, summary.Copied);
+        Assert.Equal(1, summary.Failed);
+        Assert.EndsWith("IMG_0004.JPG", Assert.Single(summary.Failures).Path);
+        Assert.True(File.Exists(TargetFile($"{IstanbulFolder}/IMG_0005.JPG")));
+    }
+
+    [Fact]
     public async Task TargetInsideSource_Rejected()
     {
         AddDefaultLibrary();

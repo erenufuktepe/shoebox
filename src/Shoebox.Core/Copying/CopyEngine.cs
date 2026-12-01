@@ -4,6 +4,7 @@ using Microsoft.Data.Sqlite;
 using Shoebox.Core.Index;
 using Shoebox.Core.Options;
 using Shoebox.Core.Planning;
+using Shoebox.Core.Scanning;
 
 namespace Shoebox.Core.Copying;
 
@@ -298,6 +299,7 @@ public sealed class CopyEngine
         {
             var info = new FileInfo(path);
             if (!info.Exists) throw new FileNotFoundException($"Source file is missing: {path}", path);
+            if (SourceScanner.IsPlaceholder(info.Attributes)) throw new IOException("File is no longer downloaded on this PC");
             return new SourceStamp(info.Length, info.LastWriteTimeUtc, info.CreationTimeUtc);
         }
 
