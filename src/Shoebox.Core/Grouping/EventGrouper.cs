@@ -20,25 +20,28 @@ public sealed class EventGrouper(ShoeboxOptions options)
             .Select(EventBuilder.FromExisting)
             .ToList();
         var screenshots = new Dictionary<int, List<MediaItem>>();
-        var loose = new List<MediaItem>();
+        var loose = new List<MediaUnit>();
 
-        foreach (var pair in items.Order(ItemOrder.Instance).GroupBy(i => i.PairKey, StringComparer.Ordinal))
+        foreach (var unit in PairUnits.Build(items))
         {
-            if (AssignedFolder(pair, assignedFolders) is { } assignment)
+            if (AssignedFolder(unit.Items, assignedFolders) is { } assignment)
             {
-                PlaceAssigned([.. pair], assignment.Folder, assignment.Anchor, onDrive, screenshots);
+                PlaceAssigned(unit.Items, assignment.Folder, assignment.Anchor, onDrive, screenshots);
                 continue;
             }
-            foreach (var item in pair)
+            var rest = new List<MediaItem>();
+            foreach (var item in unit.Items)
             {
                 if (item.IsScreenshot)
                     AddScreenshot(screenshots, item.TakenLocal.Year, item);
                 else
-                    loose.Add(item);
+                    rest.Add(item);
             }
+            if (rest.Count == unit.Items.Count) loose.Add(unit);
+            else if (rest.Count > 0) loose.Add(MediaUnit.From(rest));
         }
 
-        var units = MediaUnit.Build(loose);
+        var units = loose.OrderBy(u => u.Lead, ItemOrder.Instance).ToList();
 
         var located = new List<EventBuilder>();
         foreach (var unit in units.Where(u => u.Location is not null))

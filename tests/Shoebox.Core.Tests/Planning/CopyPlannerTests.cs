@@ -183,6 +183,20 @@ public class CopyPlannerTests
     }
 
     [Fact]
+    public void Cap_SameNameDaysApart_AreSeparateUnits()
+    {
+        using var target = new TempDir();
+        using var index = TargetIndex.Open(target.Path);
+        var first = Items.Photo("IMG_3.HEIC", T, size: 60);
+        var later = Items.Photo("IMG_3.JPG", T.AddDays(1), size: 60);
+
+        var plan = Plan(target, index, new FakeHasher(p => p), Grouping(Event(T, first, later)), cap: 100);
+
+        Assert.Equal([first.File.Path], plan.Jobs.Select(j => j.SourcePath));
+        Assert.Equal([(later.File.Path, SkipReason.OverCap)], plan.Skipped);
+    }
+
+    [Fact]
     public void AlreadyPresentPairMember_DoesNotCountTowardCap_AndRestOfUnitIsPlanned()
     {
         using var target = new TempDir();

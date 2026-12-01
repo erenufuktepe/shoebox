@@ -141,16 +141,16 @@ public sealed class PreviewSession
     {
         var all = _events.SelectMany(e => e.Items).Concat(_screenshots.Values.SelectMany(l => l)).ToList();
         var byPath = all.ToDictionary(i => i.File.Path, StringComparer.OrdinalIgnoreCase);
-        var pairKeys = new HashSet<string>(StringComparer.Ordinal);
+        var picked = new HashSet<MediaItem>();
         foreach (var path in sourcePaths)
         {
             if (!byPath.TryGetValue(path, out var item))
                 throw new ArgumentException($"{path} is not in this preview.", nameof(sourcePaths));
-            pairKeys.Add(item.PairKey);
+            picked.Add(item);
         }
-        if (pairKeys.Count == 0)
+        if (picked.Count == 0)
             throw new ArgumentException("Select at least one item.", nameof(sourcePaths));
-        return all.Where(i => pairKeys.Contains(i.PairKey)).ToHashSet();
+        return PairUnits.Build(all).Where(u => u.Items.Any(picked.Contains)).SelectMany(u => u.Items).ToHashSet();
     }
 
     private void AddToEvent(PhotoEvent target, List<MediaItem> items)

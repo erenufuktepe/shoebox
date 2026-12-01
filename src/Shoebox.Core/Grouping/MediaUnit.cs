@@ -8,12 +8,6 @@ internal sealed record MediaUnit(IReadOnlyList<MediaItem> Items, MediaItem Lead)
 
     public GeoPoint? Location => Lead.Meta.Location;
 
-    public static IReadOnlyList<MediaUnit> Build(IEnumerable<MediaItem> items) =>
-        items.GroupBy(i => i.PairKey, StringComparer.Ordinal)
-            .Select(g => From(g.ToList()))
-            .OrderBy(u => u.Lead, ItemOrder.Instance)
-            .ToList();
-
     public static MediaUnit From(IReadOnlyList<MediaItem> pair)
     {
         var ordered = pair.Order(ItemOrder.Instance).ToList();

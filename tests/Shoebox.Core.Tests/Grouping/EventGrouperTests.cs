@@ -28,6 +28,18 @@ public class EventGrouperTests
         new(year, month, day, hour, minute, 0);
 
     [Fact]
+    public void SameFileNameYearsApart_LandInSeparateEvents()
+    {
+        var result = Group(
+            Items.Photo("IMG_1234.JPG", At(2015, 3, 1, 9), Istanbul, IstanbulPlace),
+            Items.Photo("IMG_1234.HEIC", At(2021, 8, 14, 10), Columbia, ColumbiaPlace));
+
+        Assert.Equal(["2015/2015-03 Istanbul, Türkiye", "2021/2021-08 Columbia, United States"],
+            result.Events.Select(e => e.Folder));
+        Assert.All(result.Events, e => Assert.Single(e.Items));
+    }
+
+    [Fact]
     public void TimeGap_SplitsEvents()
     {
         var split = Group(
@@ -136,7 +148,7 @@ public class EventGrouperTests
     {
         var result = Group(
             Items.Photo("IMG_1.HEIC", At(2026, 6, 10, 12), Istanbul, IstanbulPlace),
-            Items.Video("IMG_1.MOV", At(2026, 6, 10, 20)));
+            Items.Video("IMG_1.MOV", At(2026, 6, 10, 12).AddSeconds(2), Ankara));
 
         var ev = Assert.Single(result.Events);
         Assert.Equal(2, ev.Items.Count);
@@ -148,7 +160,7 @@ public class EventGrouperTests
     {
         var result = Group(
             Items.Photo("X.HEIC", At(2026, 6, 10, 8), Ankara, AnkaraPlace),
-            Items.Video("IMG_1.MOV", At(2026, 6, 10, 9), Ankara),
+            Items.Video("IMG_1.MOV", At(2026, 6, 10, 18).AddSeconds(-2), Ankara),
             Items.Photo("IMG_1.HEIC", At(2026, 6, 10, 18), Istanbul, IstanbulPlace));
 
         Assert.Equal(2, result.Events.Count);
@@ -303,7 +315,7 @@ public class EventGrouperTests
     public void PartlyAssignedPair_GoesWholeToTheAssignedFolder()
     {
         var still = Items.Photo("IMG_1.HEIC", At(2026, 6, 10, 12), Istanbul, IstanbulPlace);
-        var video = Items.Video("IMG_1.MOV", At(2026, 6, 10, 20));
+        var video = Items.Video("IMG_1.MOV", At(2026, 6, 10, 12).AddSeconds(30));
         var other = Items.Photo("B.HEIC", At(2026, 6, 10, 20), Columbia, ColumbiaPlace);
         var assigned = new Dictionary<string, string> { [still.File.Path] = "2025/2025-03 Ankara, Türkiye" };
 
@@ -317,7 +329,7 @@ public class EventGrouperTests
     public void PairAssignedToTwoFolders_FollowsTheStill()
     {
         var still = Items.Photo("IMG_1.HEIC", At(2026, 6, 10, 12), Istanbul, IstanbulPlace);
-        var video = Items.Video("IMG_1.MOV", At(2026, 6, 10, 11));
+        var video = Items.Video("IMG_1.MOV", At(2026, 6, 10, 12).AddSeconds(-90));
         var assigned = new Dictionary<string, string>
         {
             [video.File.Path] = "2026/2026-06 Unknown",

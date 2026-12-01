@@ -116,17 +116,12 @@ public sealed class CopyPlanner
 
     private static IEnumerable<PlanUnit> Units(GroupingResult grouping)
     {
-        var units = grouping.Events.SelectMany(e => Split(e.Items).Select(g => new PlanUnit(e.Start, e.Folder, e.Id, g)));
+        var units = grouping.Events.SelectMany(e =>
+            PairUnits.Build(e.Items).Select(u => new PlanUnit(e.Start, e.Folder, e.Id, u.Items)));
         var screenshots = grouping.ScreenshotsByYear.SelectMany(y =>
-            Split(y.Value).Select(g => new PlanUnit(
-                (g.FirstOrDefault(i => !i.IsVideo) ?? g[0]).TakenLocal,
-                FolderNamer.ScreenshotFolder(y.Key), null, g)));
+            PairUnits.Build(y.Value).Select(u => new PlanUnit(u.Time, FolderNamer.ScreenshotFolder(y.Key), null, u.Items)));
         return units.Concat(screenshots)
             .OrderBy(u => u.Key)
             .ThenBy(u => u.Items[0].File.Path, StringComparer.Ordinal);
     }
-
-    private static IEnumerable<List<MediaItem>> Split(IEnumerable<MediaItem> items) =>
-        items.GroupBy(i => i.PairKey, StringComparer.Ordinal)
-            .Select(g => g.Order(ItemOrder.Instance).ToList());
 }

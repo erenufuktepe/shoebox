@@ -86,6 +86,21 @@ public class PreviewSessionTests
     }
 
     [Fact]
+    public void AssignPlace_DoesNotDragSameNameFromAnotherYear()
+    {
+        var old = Items.Photo("IMG_1234.JPG", new DateTime(2015, 3, 1, 9, 0, 0));
+        var recent = Items.Photo("IMG_1234.HEIC", T);
+        var oldEvent = Event(null, false, old);
+        var recentEvent = Event(null, false, recent);
+        var session = Session([oldEvent, recentEvent]);
+
+        session.AssignPlace([P("IMG_1234.HEIC")], "Paris, France");
+
+        Assert.Equal([old], session.Result.Events.Single(e => e.Id == oldEvent.Id).Items);
+        Assert.Equal([recent], session.Result.Events.Single(e => e.PlaceLabel == "Paris, France").Items);
+    }
+
+    [Fact]
     public void MoveToScreenshots_AndBack()
     {
         var a = Items.Photo("IMG_0001.JPG", T);
