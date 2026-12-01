@@ -302,6 +302,22 @@ public sealed class ShoeboxServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ReportCannotBeSaved_SummaryStillReturned()
+    {
+        AddDefaultLibrary();
+        var session = await ScanAsync();
+        var (plan, _) = await _service.PlanAsync(session, CancellationToken.None);
+        File.WriteAllText(TargetFile(".shoebox/runs"), "a file where the runs folder should be");
+
+        var summary = await _service.CopyAsync(plan, session, new Ignore<CopyProgress>(), CancellationToken.None);
+
+        Assert.Equal(3, summary.Copied);
+        Assert.Null(summary.ReportPath);
+        Assert.NotNull(summary.ReportError);
+        Assert.StartsWith("The run report could not be saved", summary.ReportError);
+    }
+
+    [Fact]
     public async Task CancelledCopy_Throws_AndWritesNoReport()
     {
         AddDefaultLibrary();

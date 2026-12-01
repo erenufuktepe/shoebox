@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Data.Sqlite;
 using Shoebox.Core.Copying;
 using Shoebox.Core.Grouping;
 using Shoebox.Core.Index;
@@ -63,9 +64,9 @@ public sealed class ShoeboxService
             var results = await new CopyEngine(index, s.Options).RunAsync(plan, s.Target, p, ct);
             var dropped = DroppedFiles.Sort(s.Dropped, SourcePaths(s), plan, results);
             var summary = Summarize(plan, results, dropped, _clock.GetElapsedTime(started));
-            var reportPath = RunReport.Save(s.Target, summary, TimeZoneInfo.ConvertTime(_clock.GetUtcNow(), _zone).DateTime);
-            index.ClearDropped(dropped.Settled);
-            return summary with { ReportPath = reportPath };
+            var saved = RunReport.TrySave(s.Target, summary, TimeZoneInfo.ConvertTime(_clock.GetUtcNow(), _zone).DateTime);
+            if (saved.ReportPath is not null) ForgetSettled(index, dropped);
+            return saved;
         }, ct);
 
     public Task<VerifyResult> VerifyDriveAsync(
@@ -97,6 +98,18 @@ public sealed class ShoeboxService
         var screenshots = grouping.ScreenshotsByYear.SelectMany(y =>
             y.Value.Select(i => (i.File.Path, FolderNamer.ScreenshotFolder(y.Key), (Guid?)null)));
         return events.Concat(screenshots).ToDictionary(h => h.Path);
+    }
+
+    private static void ForgetSettled(TargetIndex index, DroppedFiles dropped)
+    {
+        try
+        {
+            index.ClearDropped(dropped.Settled);
+        }
+        catch (SqliteException e)
+        {
+            ShoeboxLog.Write($"Could not clear reported lost files from the index; they will be reported again: {e.Message}");
+        }
     }
 
     private static IEnumerable<string> SourcePaths(PreviewSession s) =>

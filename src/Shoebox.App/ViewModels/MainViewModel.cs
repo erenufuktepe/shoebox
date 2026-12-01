@@ -101,8 +101,17 @@ public sealed partial class MainViewModel : ObservableObject
         Progress.SetStatus("Copying…");
         var summary = await service.CopyAsync(plan, session, new Progress<CopyProgress>(Progress.Report), ct);
         Preview.Clear();
-        Messages.Info("Copy finished. " + RunReport.VerifyAdvice);
-        _dialogs.ShowReport("Copy finished", RunReport.Format(summary), summary.ReportPath);
+        var text = RunReport.Format(summary);
+        if (summary.ReportError is { } error)
+        {
+            Messages.Error(error);
+            text += Environment.NewLine + error + Environment.NewLine;
+        }
+        else
+        {
+            Messages.Info("Copy finished. " + RunReport.VerifyAdvice);
+        }
+        _dialogs.ShowReport("Copy finished", text, summary.ReportPath);
     });
 
     private bool CanCopy() => IsIdle() && Preview.Session is not null;

@@ -74,4 +74,18 @@ public class RunReportTests
         Assert.Equal(Path.Combine(target.Path, ".shoebox", "runs", "20261130-140000.txt"), path);
         Assert.Equal(RunReport.Format(Summary), File.ReadAllText(path, Encoding.UTF8));
     }
+
+    [Fact]
+    public void Save_SameSecond_AddsSuffix()
+    {
+        using var target = new TempDir();
+        var now = new DateTime(2026, 11, 30, 14, 0, 5);
+
+        var paths = Enumerable.Range(0, 3).Select(_ => RunReport.Save(target.Path, Summary, now)).ToList();
+
+        Assert.Equal(
+            ["20261130-140005.txt", "20261130-140005-2.txt", "20261130-140005-3.txt"],
+            paths.Select(Path.GetFileName));
+        Assert.All(paths, p => Assert.Equal(RunReport.Format(Summary), File.ReadAllText(p, Encoding.UTF8)));
+    }
 }

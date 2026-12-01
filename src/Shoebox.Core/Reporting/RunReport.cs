@@ -15,7 +15,8 @@ public sealed record RunSummary(
     bool CapReached,
     IReadOnlyList<(string Path, string Error)> Failures,
     IReadOnlyList<string> MissingEverywhere,
-    string? ReportPath = null);
+    string? ReportPath = null,
+    string? ReportError = null);
 
 public static class RunReport
 {
@@ -63,9 +64,33 @@ public static class RunReport
     {
         var folder = Path.Combine(targetRoot, ".shoebox", "runs");
         Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".txt");
-        File.WriteAllText(path, Format(s), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        return path;
+        var stem = now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(Format(s));
+        for (var n = 1; ; n++)
+        {
+            var path = Path.Combine(folder, n == 1 ? $"{stem}.txt" : $"{stem}-{n}.txt");
+            try
+            {
+                using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                file.Write(bytes);
+                return path;
+            }
+            catch (IOException) when (File.Exists(path))
+            {
+            }
+        }
+    }
+
+    public static RunSummary TrySave(string targetRoot, RunSummary s, DateTime now)
+    {
+        try
+        {
+            return s with { ReportPath = Save(targetRoot, s, now), ReportError = null };
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return s with { ReportPath = null, ReportError = $"The run report could not be saved: {e.Message}" };
+        }
     }
 
     private static string Count(int n) => n.ToString("N0", CultureInfo.InvariantCulture);
