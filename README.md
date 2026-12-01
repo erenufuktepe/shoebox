@@ -30,6 +30,8 @@ This produces a single self-contained `Shoebox.exe` in `src/Shoebox.App/bin/Rele
 
 Run it again later to pick up new photos and anything that was not downloaded yet.
 
+Before deleting anything from the iPhone: safely remove the drive, plug it back in, and run Verify drive. Shoebox checks every copy by reading it back from the drive, but only a fresh Verify after re-plugging proves the files survived on the drive itself.
+
 Shoebox never deletes anything. "Verify drive" re-reads every copied file, so it takes as long as a full read of the drive.
 
 ## Credits

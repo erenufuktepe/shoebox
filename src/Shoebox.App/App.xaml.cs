@@ -30,6 +30,7 @@ public partial class App : Application
             AppLog.Error(args.Exception);
             args.SetObserved();
         };
+        ShoeboxLog.Info += AppLog.Info;
         AppLog.Info("Shoebox started.");
 
         var store = new SettingsStore(SettingsStore.DefaultPath);

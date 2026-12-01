@@ -30,6 +30,17 @@ public class RunReportTests
     }
 
     [Fact]
+    public void Format_EndsWithVerifyAdvice()
+    {
+        Assert.EndsWith(
+            "Before deleting anything from the iPhone: safely remove the drive, plug it back in, and run Verify drive." + Environment.NewLine,
+            RunReport.Format(Summary));
+        Assert.EndsWith(
+            "Before deleting anything from the iPhone: safely remove the drive, plug it back in, and run Verify drive." + Environment.NewLine,
+            RunReport.Format(Summary with { Failed = 0, Failures = [] }));
+    }
+
+    [Fact]
     public void Format_WithoutFailures_SaysNone()
     {
         var text = RunReport.Format(Summary with { Failed = 0, Failures = [], CapReached = false });

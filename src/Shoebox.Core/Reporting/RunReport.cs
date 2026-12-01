@@ -18,6 +18,9 @@ public sealed record RunSummary(
 
 public static class RunReport
 {
+    public const string VerifyAdvice =
+        "Before deleting anything from the iPhone: safely remove the drive, plug it back in, and run Verify drive.";
+
     public static string Format(RunSummary s)
     {
         var text = new StringBuilder();
@@ -34,12 +37,16 @@ public static class RunReport
         if (s.Failures.Count == 0)
         {
             Line(text, "Failures: none");
-            return text.ToString();
+        }
+        else
+        {
+            Line(text, "Failures:");
+            foreach (var (path, error) in s.Failures)
+                Line(text, $"{path} — {error}");
         }
 
-        Line(text, "Failures:");
-        foreach (var (path, error) in s.Failures)
-            Line(text, $"{path} — {error}");
+        Line(text, "");
+        Line(text, VerifyAdvice);
         return text.ToString();
     }
 

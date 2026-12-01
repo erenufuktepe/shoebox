@@ -206,6 +206,24 @@ public class CopyEngineTests
     }
 
     [Fact]
+    public async Task WrittenBytesDifferOnDrive_Fails_WithoutFinalPartialOrIndexRow()
+    {
+        using var f = new Fixture();
+        var bytes = Bytes(70, 100_000);
+        var job = f.Job(f.AddSource("IMG_0010.HEIC", bytes));
+        var engine = f.Engine(createTarget: p => new FlippingWriteStream(CreateTarget(p)));
+
+        var result = Assert.Single(
+            await engine.RunAsync(f.Plan(job), f.TargetRoot, new RecordingProgress(), CancellationToken.None));
+
+        Assert.Equal(CopyOutcome.Failed, result.Outcome);
+        Assert.Empty(f.FinalFiles());
+        Assert.Empty(f.Partials());
+        Assert.Null(f.Index.FindByHash(Hash(bytes)));
+        Assert.Empty(f.Index.Files());
+    }
+
+    [Fact]
     public async Task SourceChangedOnce_RetriesAndCopies()
     {
         using var f = new Fixture();
@@ -475,6 +493,44 @@ public class CopyEngineTests
         }
 
         private static SqliteException DiskIoError() => new("SQLite Error 10: 'disk I/O error'.", 10);
+    }
+
+    private sealed class FlippingWriteStream(Stream inner) : Stream
+    {
+        private bool _flipped;
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            var copy = buffer.AsSpan(offset, count).ToArray();
+            if (!_flipped && copy.Length > 0)
+            {
+                _flipped = true;
+                copy[0] ^= 0xFF;
+            }
+            inner.Write(copy);
+        }
+
+        public override void Flush() => inner.Flush();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) inner.Dispose();
+            base.Dispose(disposing);
+        }
     }
 
     private sealed class HookedReadStream(Stream inner, Action afterFirstRead) : Stream

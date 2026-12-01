@@ -19,6 +19,8 @@ public sealed class CopyEngine
     private const string IndexFolder = ".shoebox";
     private const int Attempts = 2;
 
+    private static int _bufferedFallbackLogged;
+
     private static readonly int[] FatalHResults =
     [
         unchecked((int)0x80070070), // ERROR_DISK_FULL
@@ -121,13 +123,10 @@ public sealed class CopyEngine
                 written = await HashAsync(input, output, ct);
             }
 
-            await using (var readBack = OpenPartialForReading(partial))
-            {
-                var verified = written.Hash == (await HashAsync(readBack, null, ct)).Hash
-                    && written.Length == before.Size
-                    && SourceStamp.Read(source).SameContent(before);
-                if (verified) return new VerifiedCopy(written.Hash, before);
-            }
+            var verified = written.Hash == await ReadBackHashAsync(partial, ct)
+                && written.Length == before.Size
+                && SourceStamp.Read(source).SameContent(before);
+            if (verified) return new VerifiedCopy(written.Hash, before);
         }
         catch when (created)
         {
@@ -137,6 +136,19 @@ public sealed class CopyEngine
 
         TryDeletePartial(partial);
         return null;
+    }
+
+    private async Task<string> ReadBackHashAsync(string partial, CancellationToken ct)
+    {
+        using (var handle = UnbufferedFile.TryOpen(partial))
+        {
+            if (handle is not null) return UnbufferedFile.Hash(handle, _options.BufferBytes, ct).Hash;
+        }
+
+        if (Interlocked.Exchange(ref _bufferedFallbackLogged, 1) == 0)
+            ShoeboxLog.Write("The target drive refused unbuffered reads; copies are verified with buffered reads.");
+        await using var readBack = OpenPartialForReading(partial);
+        return (await HashAsync(readBack, null, ct)).Hash;
     }
 
     private CopyResult Commit(CopyJob job, VerifiedCopy copy, string partial, string final)
