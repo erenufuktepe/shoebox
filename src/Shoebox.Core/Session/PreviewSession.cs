@@ -10,6 +10,7 @@ public sealed class PreviewSession
     private readonly List<PhotoEvent> _events;
     private readonly Dictionary<int, List<MediaItem>> _screenshots;
     private readonly IReadOnlySet<string> _onDrive;
+    private readonly DriveLocks _locks;
 
     internal PreviewSession(
         string source,
@@ -19,6 +20,7 @@ public sealed class PreviewSession
         IReadOnlyList<string> notDownloaded,
         IReadOnlyList<IndexedFile> dropped,
         IReadOnlySet<string> onDrive,
+        DriveLocks locks,
         IReadOnlyList<string> ignored,
         int metadataUnreadable)
     {
@@ -32,6 +34,7 @@ public sealed class PreviewSession
         Scanned = grouping.Events.Sum(e => e.Items.Count) + grouping.ScreenshotsByYear.Values.Sum(l => l.Count)
             + notDownloaded.Count + ignored.Count;
         _onDrive = onDrive;
+        _locks = locks;
         _events = grouping.Events.OrderBy(e => e.Start).ToList();
         _screenshots = grouping.ScreenshotsByYear.ToDictionary(p => p.Key, p => p.Value.ToList());
         Result = new GroupingResult(_events, _screenshots);
@@ -57,12 +60,15 @@ public sealed class PreviewSession
 
     public bool IsOnDrive(MediaItem item) => _onDrive.Contains(item.File.Path);
 
-    public bool HasItemsOnDrive(PhotoEvent e) => e.Items.Any(IsOnDrive);
+    public bool IsLocked(Guid eventId) => IsLocked(FindEvent(eventId));
+
+    private bool IsLocked(PhotoEvent e) =>
+        e.Items.Any(IsOnDrive) || _locks.HasEvent(e.Id) || (!e.IsExisting && _locks.HasFolder(e.Folder));
 
     public void RenamePlace(Guid eventId, string placeLabel)
     {
         var e = FindEvent(eventId);
-        if (HasItemsOnDrive(e))
+        if (IsLocked(e))
             throw new InvalidOperationException($"{e.Folder} is already on the drive, so its name cannot change.");
         e.PlaceLabel = placeLabel;
         e.Folder = FolderNamer.EventFolder(e.Start, placeLabel);
@@ -118,7 +124,7 @@ public sealed class PreviewSession
                 throw new InvalidOperationException($"{item.File.Path} is already on the drive, so it cannot move.");
         }
 
-        var locked = _events.FirstOrDefault(e => e != destination && HasItemsOnDrive(e) && e.Items.Any(selected.Contains));
+        var locked = _events.FirstOrDefault(e => e != destination && IsLocked(e) && e.Items.Any(selected.Contains));
         if (locked is not null)
             throw new InvalidOperationException($"{locked.Folder} is already on the drive, so its items cannot move out.");
 

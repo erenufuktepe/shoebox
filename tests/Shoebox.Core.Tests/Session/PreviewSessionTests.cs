@@ -30,9 +30,16 @@ public class PreviewSessionTests
         IEnumerable<PhotoEvent> events,
         Dictionary<int, List<MediaItem>>? screenshots = null,
         params string[] onDrive) =>
+        Session(events, screenshots, DriveLocks.None, onDrive);
+
+    private static PreviewSession Session(
+        IEnumerable<PhotoEvent> events,
+        Dictionary<int, List<MediaItem>>? screenshots,
+        DriveLocks locks,
+        params string[] onDrive) =>
         new(@"C:\Source", @"D:\Target", ShoeboxOptions.Default,
             new GroupingResult(events.ToList(), screenshots ?? new Dictionary<int, List<MediaItem>>()),
-            [], [], new HashSet<string>(onDrive, StringComparer.OrdinalIgnoreCase), [], 0);
+            [], [], new HashSet<string>(onDrive, StringComparer.OrdinalIgnoreCase), locks, [], 0);
 
     private static string P(string name) => Path.Combine(Items.DefaultDirectory, name);
 
@@ -160,7 +167,38 @@ public class PreviewSessionTests
         Assert.Throws<InvalidOperationException>(() => session.MoveToScreenshots([P("IMG_0004.JPG")]));
         Assert.Throws<InvalidOperationException>(() => session.MoveItems([P("IMG_0001.JPG")], other.Id));
         Assert.Equal(2, existing.Items.Count);
-        Assert.True(session.HasItemsOnDrive(existing));
+        Assert.True(session.IsLocked(existing.Id));
+    }
+
+    [Fact]
+    public void EventWhoseIdIsInTheIndex_IsLocked_WithoutAnyItemOnDrive()
+    {
+        var e = Event("Istanbul, Türkiye", true, Items.Photo("IMG_0002.JPG", T));
+        var session = Session([e], null, new DriveLocks(new HashSet<Guid> { e.Id }, []));
+
+        Assert.True(session.IsLocked(e.Id));
+        Assert.Throws<InvalidOperationException>(() => session.RenamePlace(e.Id, "Paris, France"));
+    }
+
+    [Fact]
+    public void NewEventWithFilesInItsFolder_IsLocked_CaseInsensitively()
+    {
+        var e = Event("Istanbul, Türkiye", false, Items.Photo("IMG_0002.JPG", T));
+        var other = Event("Paris, France", false, Items.Photo("IMG_0003.JPG", T.AddDays(5)));
+        var locks = new DriveLocks(new HashSet<Guid>(), ["2026/2026-07 ISTANBUL, türkiye"]);
+        var session = Session([e, other], null, locks);
+
+        Assert.True(session.IsLocked(e.Id));
+        Assert.False(session.IsLocked(other.Id));
+    }
+
+    [Fact]
+    public void FolderPrefix_DoesNotLockSiblingFolderWithLongerName()
+    {
+        var e = Event("Istanbul", false, Items.Photo("IMG_0002.JPG", T));
+        var session = Session([e], null, new DriveLocks(new HashSet<Guid>(), ["2026/2026-07 Istanbul Old"]));
+
+        Assert.False(session.IsLocked(e.Id));
     }
 
     [Fact]
@@ -174,7 +212,7 @@ public class PreviewSessionTests
         session.RenamePlace(overCap.Id, "Cappadocia, Türkiye");
         session.MoveItems([P("IMG_0004.JPG")], other.Id);
 
-        Assert.False(session.HasItemsOnDrive(overCap));
+        Assert.False(session.IsLocked(overCap.Id));
         Assert.Equal("2026/2026-07 Cappadocia, Türkiye", overCap.Folder);
         Assert.Single(overCap.Items);
     }

@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Shoebox.Core.Grouping;
 using Shoebox.Core.Model;
+using Shoebox.Core.Session;
 
 namespace Shoebox.Core.Index;
 
@@ -141,6 +142,34 @@ public sealed class TargetIndex : IDisposable, ICopyIndex
                 cmd.ExecuteNonQuery();
             }
             tx.Commit();
+        }
+    }
+
+    public DriveLocks Locks()
+    {
+        lock (_gate)
+        {
+            var eventIds = new HashSet<Guid>();
+            using (var cmd = Command("SELECT DISTINCT event_id FROM files WHERE event_id IS NOT NULL"))
+            using (var reader = cmd.ExecuteReader())
+            {
+                while (reader.Read())
+                    eventIds.Add(Guid.Parse(reader.GetString(0)));
+            }
+
+            var directories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using (var cmd = Command("SELECT rel_path FROM files"))
+            using (var reader = cmd.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    var path = reader.GetString(0);
+                    var slash = path.LastIndexOf('/');
+                    if (slash > 0) directories.Add(path[..slash]);
+                }
+            }
+
+            return new DriveLocks(eventIds, directories);
         }
     }
 

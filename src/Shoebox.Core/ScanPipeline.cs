@@ -48,7 +48,7 @@ internal sealed class ScanPipeline(IPlaceLookup places, IMetadataReader reader, 
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var unreadable = scan.Files.Where((f, i) => metadata[i].ReadFailed && f.Size > 0).Count();
         return new PreviewSession(
-            source, target, options, grouping, scan.NotDownloaded, dropped, onDrive, scan.Ignored, unreadable);
+            source, target, options, grouping, scan.NotDownloaded, dropped, onDrive, index.Locks(), scan.Ignored, unreadable);
     }
 
     private async Task<MediaMetadata[]> ReadMetadataAsync(

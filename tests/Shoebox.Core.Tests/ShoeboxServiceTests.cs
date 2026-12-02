@@ -172,7 +172,7 @@ public sealed class ShoeboxServiceTests : IDisposable
         var second = await ScanAsync(capped);
         var overCap = second.Result.Events.Single(e => e.Items.Any(i => i.File.Path.EndsWith("IMG_0002.JPG")));
         Assert.True(overCap.IsExisting);
-        Assert.False(second.HasItemsOnDrive(overCap));
+        Assert.False(second.IsLocked(overCap.Id));
         second.RenamePlace(overCap.Id, "Cappadocia, Türkiye");
         var run2 = await CopyAsync(second);
 
@@ -181,6 +181,44 @@ public sealed class ShoeboxServiceTests : IDisposable
         Assert.True(File.Exists(TargetFile("2026/2026-07 Cappadocia, Türkiye/IMG_0002.JPG")));
         Assert.True(File.Exists(TargetFile($"{IstanbulFolder}/IMG_0001.JPG")));
         Assert.False(File.Exists(TargetFile($"{IstanbulFolder}/IMG_0002.JPG")));
+    }
+
+    [Fact]
+    public async Task CopiedEvent_StaysLocked_AfterItsSourceFilesAreDeleted()
+    {
+        AddPhoto("IMG_0001.JPG", July4);
+        await RunAsync();
+        File.Delete(Path.Combine(_source.Path, "IMG_0001.JPG"));
+        AddPhoto("IMG_0002.JPG", July4.AddHours(3));
+
+        var session = await ScanAsync();
+        var e = Assert.Single(session.Result.Events);
+
+        Assert.True(e.IsExisting);
+        Assert.True(session.IsLocked(e.Id));
+        Assert.Throws<InvalidOperationException>(() => session.RenamePlace(e.Id, "Paris, France"));
+        var summary = await CopyAsync(session);
+        Assert.Equal(1, summary.Copied);
+        Assert.True(File.Exists(TargetFile($"{IstanbulFolder}/IMG_0001.JPG")));
+        Assert.True(File.Exists(TargetFile($"{IstanbulFolder}/IMG_0002.JPG")));
+    }
+
+    [Fact]
+    public async Task CopiedEvent_StaysLocked_WhenSourceFileWasRedownloaded()
+    {
+        AddPhoto("IMG_0001.JPG", July4);
+        await RunAsync();
+        File.SetLastWriteTimeUtc(Path.Combine(_source.Path, "IMG_0001.JPG"), new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc));
+        AddPhoto("IMG_0002.JPG", July4.AddHours(3));
+
+        var session = await ScanAsync();
+        var e = Assert.Single(session.Result.Events);
+
+        Assert.True(session.IsLocked(e.Id));
+        Assert.Throws<InvalidOperationException>(() => session.RenamePlace(e.Id, "Paris, France"));
+        await CopyAsync(session);
+        Assert.True(File.Exists(TargetFile($"{IstanbulFolder}/IMG_0002.JPG")));
+        Assert.False(Directory.Exists(TargetFile("2026/2026-07 Paris, France")));
     }
 
     [Fact]
